@@ -4,6 +4,9 @@
   "type": "module",
   "scripts": {
     "test": "bun test",
+    "test:code": "bun test ./test/code",
+    "test:unit": "bun test ./test/unit",
+    "test:e2e": "bun test ./test/e2e",
     "typecheck": "tsc -p .",
     "repl": "bun cli/repl.ts"
   },

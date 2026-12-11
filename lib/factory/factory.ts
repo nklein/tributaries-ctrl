@@ -14,6 +14,7 @@ export class Factory {
   readonly info: FactoryDescription;
   readonly registeredAt: Date;
 
+  readonly #registration: FactoryRegistration;
   readonly #rpc: RpcConnectionCache;
   readonly #isRegistered: () => boolean;
   readonly #instances = new Set<Instance>();
@@ -25,6 +26,7 @@ export class Factory {
     this.endpoint = registration.endpoint;
     this.info = registration.info;
     this.registeredAt = registration.registeredAt;
+    this.#registration = registration;
     this.#rpc = rpc;
     this.#isRegistered = isRegistered;
   }
@@ -56,9 +58,10 @@ export class Factory {
 
     const instance: Instance = new Instance({
       id: response.instanceId,
-      factoryName: this.name,
       controlEndpoint: response.controlEndpoint,
       dataEndpoint: response.dataEndpoint,
+      info: this.info,
+      ...(this.#registration.outputPort && { outputPort: this.#registration.outputPort }),
       rpc: this.#rpc,
       onExit: () => this.#instances.delete(instance),
     });

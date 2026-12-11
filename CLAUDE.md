@@ -23,14 +23,39 @@ cli/                  the interactive TypeScript session
   repl.ts             starts it; `sessionGlobals` lists what's available by name
   util/               helpers that make lib/ and JS pleasant to use interactively
 web/                  (later) the web server
-test/                 all tests, mirroring the tree above
-  lib/registry/       tests for lib/registry/, and so on
-  support/            test-only helpers, such as a fake factory process
-  import-boundaries.test.ts
+test/
+  code/               checks on the source itself, such as import boundaries
+  unit/               no network and no particular files on disk
+    lib/registry/     tests for lib/registry/, and so on, mirroring the tree above
+  e2e/                everything else, such as real gRPC over loopback
+    lib/registry/     the registry's own gRPC server
+  support/            test helpers shared by all three: in-memory fake factories
 ```
 
-Keep tests out of `lib/`, `cli/`, and `web/`. A test for `lib/x/y.ts` goes in
-`test/lib/x/y.test.ts`.
+Use `bun test`, or one kind at a time: `bun run test:code`, `bun run test:unit`,
+`bun run test:e2e`.
+
+## Tests
+
+Keep tests out of `lib/`, `cli/`, and `web/`. Put each test in the kind it is:
+
+- **`test/code/`**: checks on the source, such as `import-boundaries.test.ts`.
+- **`test/unit/`**: tests that use no network and need no particular files on disk.
+  A unit test for `lib/x/y.ts` goes in `test/unit/lib/x/y.test.ts`. For
+  anything about factories and instances, use `test/support/fake-factory.ts`:
+  `FakeHost` serves FactoryService and InstanceService as connect-es routes, and
+  `inMemoryRegistry()` builds a `Registry` that reaches them through
+  `createRouterTransport` and is never started.
+- **`test/e2e/`**: everything else, mirroring the source tree the same way. For
+  now, that's the registry's own server over real loopback gRPC, which other
+  languages' factories call.
+
+In e2e tests, don't use `expect(promise).rejects` on an RPC; await it with
+`.catch()` (as `codeOf` in `test/e2e/lib/registry/registry.test.ts` does). With
+Bun 1.4.4 and connect-es 2.4, `.rejects` on an RPC sent over an HTTP/2 connection
+that an earlier call already used hangs or fails with "Premature close". The cause
+is not known: `.rejects` works with bare `node:http2`, on a fresh connection, in
+memory, and for promises that reject locally.
 
 ## Rules
 
@@ -42,7 +67,7 @@ Code in `cli/` and `web/` imports only from:
 - its own directory, and
 - npm packages other than `@buf/*`, `@bufbuild/*`, and `@connectrpc/*`.
 
-`test/import-boundaries.test.ts` checks this.
+`test/code/import-boundaries.test.ts` checks this.
 
 ### lib/'s public API is plain TypeScript
 
@@ -57,6 +82,11 @@ input.
 
 If keeping a type plain would mean translating in both directions, or writing a
 lot of translation code, stop and ask Patrick before going on.
+
+So far that has been avoided. `Connect` needs each upstream's output port as a
+protobuf `Port`; rather than converting `PortSpec` back, the registry keeps the
+factory's original `output` message (`FactoryRegistration.outputPort`), and
+`Instance.connect` sends it back unchanged.
 
 ### Built for interactive use
 

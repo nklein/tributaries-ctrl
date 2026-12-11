@@ -4,7 +4,7 @@ import { expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 
-const ROOT = dirname(import.meta.dir);
+const ROOT = resolve(import.meta.dir, "..", "..");
 const FRONT_ENDS = ["cli", "web"];
 const FORBIDDEN_PACKAGES = /^@(buf|bufbuild|connectrpc)\//;
 const LIB_ENTRY = join(ROOT, "lib", "index.ts");

@@ -1,0 +1,137 @@
+// The registry's own gRPC server, over real loopback gRPC. Factories in any
+// language reach the registry this way, so these tests use the network on
+// purpose, with a raw gRPC client as a factory would.
+import { afterEach, describe, expect, test } from "bun:test";
+import { Code, ConnectError, createClient } from "@connectrpc/connect";
+import { createGrpcTransport } from "@connectrpc/connect-node";
+import type { MessageInitShape } from "@bufbuild/protobuf";
+import type { FactoryInfoSchema } from "@buf/nklein_tributaries-proto.bufbuild_es/tributaries/v1/factory_pb.js";
+import { KeyKind } from "@buf/nklein_tributaries-proto.bufbuild_es/tributaries/v1/port_pb.js";
+import { RegistryService } from "@buf/nklein_tributaries-proto.bufbuild_es/tributaries/v1/registry_pb.js";
+import { Registry } from "../../../../lib/registry/registry.ts";
+
+type Info = MessageInitShape<typeof FactoryInfoSchema>;
+
+const camera: Info = { name: "camera", output: { type: { keyKind: KeyKind.SINGLE, dimension: 2 } } };
+
+let registries: Registry[] = [];
+afterEach(async () => {
+  for (const registry of registries) await registry.stop();
+  registries = [];
+});
+
+async function startRegistry(): Promise<Registry> {
+  const registry = new Registry("127.0.0.1:0");
+  await registry.start();
+  registries.push(registry);
+  return registry;
+}
+
+/** A raw gRPC client for the registry, as a factory in any language would use. */
+function registryClient(registry: Registry) {
+  return createClient(RegistryService, createGrpcTransport({ baseUrl: `http://${registry.address}` }));
+}
+
+/** The call's error code, or undefined if it succeeded. Awaits with .catch
+ * rather than expect().rejects; see CLAUDE.md. */
+async function codeOf(call: Promise<unknown>): Promise<Code | undefined> {
+  return call.then(
+    () => undefined,
+    (e) => ConnectError.from(e).code,
+  );
+}
+
+describe("lifecycle", () => {
+  test("starts, reports its address, and stops", async () => {
+    const registry = new Registry("127.0.0.1:0");
+    expect(registry.isRunning).toBe(false);
+    await registry.start();
+    expect(registry.isRunning).toBe(true);
+    expect(registry.address).toMatch(/^127\.0\.0\.1:\d+$/);
+    expect(registry.address).not.toBe("127.0.0.1:0");
+    await registry.stop();
+    expect(registry.isRunning).toBe(false);
+  });
+
+  test("start and stop are idempotent", async () => {
+    const registry = await startRegistry();
+    const address = registry.address;
+    await registry.start();
+    expect(registry.address).toBe(address);
+    await registry.stop();
+    await registry.stop();
+  });
+
+  test("stop does not hang on open connections, and registrations survive it", async () => {
+    const registry = await startRegistry();
+    await registryClient(registry).registerFactory({ info: camera, factoryEndpoint: "components:7000" });
+    const started = Date.now();
+    await registry.stop();
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(registry.factories).toHaveLength(1);
+  });
+});
+
+describe("RegisterFactory and UnregisterFactory", () => {
+  test("registered factories appear as plain descriptions", async () => {
+    const registry = await startRegistry();
+    await registryClient(registry).registerFactory({
+      factoryEndpoint: "components:7000",
+      info: {
+        name: "lorenz",
+        description: "Lorenz model",
+        input: { type: { keyKind: KeyKind.SINGLE, dimension: 3 } },
+        output: { type: { keyKind: KeyKind.SINGLE, dimension: 3 } },
+        configurationSchema: '{"type":"object"}',
+      },
+    });
+    const [factory] = registry.factories;
+    expect(factory).toMatchObject({ name: "lorenz", endpoint: "components:7000" });
+    expect(factory!.info).toStrictEqual({
+      name: "lorenz",
+      description: "Lorenz model",
+      input: { keyKind: "single", dimension: 3, entries: { min: 0 } },
+      output: { keyKind: "single", dimension: 3, entries: { min: 0 } },
+      upstreams: { min: 1, max: 1 },
+      configurationSchema: { type: "object" },
+    });
+  });
+
+  test("factories can unregister", async () => {
+    const registry = await startRegistry();
+    const client = registryClient(registry);
+    const { factoryId } = await client.registerFactory({ info: camera, factoryEndpoint: "components:7000" });
+    expect(registry.factories).toHaveLength(1);
+    await client.unregisterFactory({ factoryId });
+    expect(registry.factories).toHaveLength(0);
+  });
+
+  test("registering again with the same name and endpoint replaces the old entry", async () => {
+    const registry = await startRegistry();
+    const client = registryClient(registry);
+    const first = await client.registerFactory({ info: camera, factoryEndpoint: "components:7000" });
+    const second = await client.registerFactory({ info: camera, factoryEndpoint: "components:7000" });
+    await client.registerFactory({ info: camera, factoryEndpoint: "components:7001" });
+
+    expect(second.factoryId).not.toBe(first.factoryId);
+    expect(registry.factories.map((f) => f.endpoint).sort()).toEqual(["components:7000", "components:7001"]);
+  });
+
+  test("rejects registrations that break the proto's validation rules", async () => {
+    const registry = await startRegistry();
+    const client = registryClient(registry);
+    const attempt = (info: Info, factoryEndpoint = "components:7000") =>
+      codeOf(client.registerFactory({ info, factoryEndpoint }));
+
+    expect(await attempt({ name: "" })).toBe(Code.InvalidArgument);
+    expect(await attempt({ name: "x", maxInstances: 0 })).toBe(Code.InvalidArgument);
+    expect(await attempt({ name: "x", input: { type: { keyKind: KeyKind.SINGLE, dimension: 17 } } })).toBe(
+      Code.InvalidArgument,
+    );
+    expect(await attempt({ name: "x", configurationSchema: "{" })).toBe(Code.InvalidArgument);
+    expect(await attempt({ name: "x" }, "")).toBe(Code.InvalidArgument);
+    expect(registry.factories).toHaveLength(0);
+
+    expect(await codeOf(client.unregisterFactory({ factoryId: "nope" }))).toBe(Code.NotFound);
+  });
+});

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { parseListenAddress } from "../../../lib/rpc/address.ts";
+import { parseListenAddress } from "../../../../lib/rpc/address.ts";
 
 describe("parseListenAddress", () => {
   test.each([

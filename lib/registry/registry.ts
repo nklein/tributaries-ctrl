@@ -3,6 +3,12 @@ import { RpcConnectionCache } from "../rpc/connection-cache.ts";
 import { GrpcServer } from "../rpc/server.ts";
 import { FactoryRegistrations, registryRoutes } from "./service.ts";
 
+/** @internal What tests may swap out. Not exported from lib/index.ts. */
+export interface RegistryInternals {
+  registrations?: FactoryRegistrations;
+  rpc?: RpcConnectionCache;
+}
+
 /**
  * The control plane's registry. Factories call it over gRPC to announce
  * themselves; callers here look up those factories and use them.
@@ -14,17 +20,21 @@ import { FactoryRegistrations, registryRoutes } from "./service.ts";
  *     await registry.stop();
  */
 export class Registry {
-  readonly #registrations = new FactoryRegistrations();
+  readonly #registrations: FactoryRegistrations;
   readonly #server: GrpcServer;
-  readonly #rpc = new RpcConnectionCache();
+  readonly #rpc: RpcConnectionCache;
   /** One Factory per registration, so instance counts persist across lookups. */
   readonly #factories = new Map<string, Factory>();
 
   /**
    * @param address Where to listen: "host:port", ":port", or a port number.
    *   Port 0 picks a free port; read `address` after `start()` to see it.
+   * @param internals For tests only: a registration store to fill directly
+   *   and a connection cache with in-memory transports.
    */
-  constructor(address: string | number) {
+  constructor(address: string | number, internals: RegistryInternals = {}) {
+    this.#registrations = internals.registrations ?? new FactoryRegistrations();
+    this.#rpc = internals.rpc ?? new RpcConnectionCache();
     this.#server = new GrpcServer(address, registryRoutes(this.#registrations));
   }
 

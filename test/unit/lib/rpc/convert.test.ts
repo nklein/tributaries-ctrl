@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { FactoryInfoSchema } from "@buf/nklein_tributaries-proto.bufbuild_es/tributaries/v1/factory_pb.js";
 import { KeyKind } from "@buf/nklein_tributaries-proto.bufbuild_es/tributaries/v1/port_pb.js";
-import { toFactoryDescription } from "../../../lib/rpc/convert.ts";
+import { toFactoryDescription } from "../../../../lib/rpc/convert.ts";
 
 describe("toFactoryDescription", () => {
   test("gives a plain object with readable key kinds", () => {

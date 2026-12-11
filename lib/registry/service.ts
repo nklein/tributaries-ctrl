@@ -5,6 +5,7 @@ import {
   RegisterFactoryRequestSchema,
   RegistryService,
 } from "@buf/nklein_tributaries-proto.bufbuild_es/tributaries/v1/registry_pb.js";
+import type { Port } from "@buf/nklein_tributaries-proto.bufbuild_es/tributaries/v1/port_pb.js";
 import { toFactoryDescription } from "../rpc/convert.ts";
 import type { FactoryDescription } from "../types.ts";
 
@@ -17,6 +18,12 @@ export interface FactoryRegistration {
   /** What the factory makes, as it described itself when registering. */
   readonly info: FactoryDescription;
   readonly registeredAt: Date;
+  /**
+   * The output port exactly as the factory sent it. Connect requests pass it
+   * back to downstream instances, so lib/ never converts a port back to
+   * protobuf.
+   */
+  readonly outputPort?: Port;
 }
 
 /**
@@ -43,7 +50,7 @@ export class FactoryRegistrations {
    * Record a factory. A factory that registers again with the same name and
    * endpoint (for example, after restarting) replaces its old registration.
    */
-  add(info: FactoryDescription, endpoint: string): FactoryRegistration {
+  add(info: FactoryDescription, endpoint: string, outputPort?: Port): FactoryRegistration {
     for (const existing of this.#byId.values()) {
       if (existing.endpoint === endpoint && existing.info.name === info.name) {
         this.#byId.delete(existing.id);
@@ -54,6 +61,7 @@ export class FactoryRegistrations {
       endpoint,
       info,
       registeredAt: new Date(),
+      ...(outputPort && { outputPort }),
     };
     this.#byId.set(registration.id, registration);
     return registration;
@@ -98,7 +106,7 @@ export function registryRoutes(registrations: FactoryRegistrations) {
         } catch (e) {
           throw new ConnectError(`info.${(e as Error).message}`, Code.InvalidArgument);
         }
-        const registration = registrations.add(description, req.factoryEndpoint);
+        const registration = registrations.add(description, req.factoryEndpoint, req.info.output);
         return { factoryId: registration.id };
       },
 
