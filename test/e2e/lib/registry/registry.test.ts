@@ -8,6 +8,7 @@ import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { FactoryInfoSchema } from "@buf/nklein_tributaries-proto.bufbuild_es/tributaries/v1/factory_pb.js";
 import { KeyKind } from "@buf/nklein_tributaries-proto.bufbuild_es/tributaries/v1/port_pb.js";
 import { RegistryService } from "@buf/nklein_tributaries-proto.bufbuild_es/tributaries/v1/registry_pb.js";
+import { createServer, type AddressInfo, type Server } from "node:net";
 import { Registry } from "../../../../lib/registry/registry.ts";
 
 type Info = MessageInitShape<typeof FactoryInfoSchema>;
@@ -25,6 +26,17 @@ async function startRegistry(): Promise<Registry> {
   await registry.start();
   registries.push(registry);
   return registry;
+}
+
+/** Another program holding a port: a plain TCP server at "host:port". */
+async function listenOn(address: string): Promise<Server> {
+  const at = address.lastIndexOf(":");
+  const server = createServer();
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(Number(address.slice(at + 1)), address.slice(0, at), () => resolve());
+  });
+  return server;
 }
 
 /** A raw gRPC client for the registry, as a factory in any language would use. */
@@ -73,6 +85,54 @@ describe("lifecycle", () => {
 
     await registry.start();
     expect(registry.factories).toHaveLength(1);
+  });
+
+  test("starts again on the same port it was given", async () => {
+    const registry = await startRegistry(); // port 0: the system picks one
+    const address = registry.address;
+    const client = registryClient(registry);
+    await client.registerFactory({ info: camera, factoryEndpoint: "components:7000" });
+
+    await registry.pause();
+    expect(registry.address).toBe(address);
+    await registry.start();
+    expect(registry.address).toBe(address);
+    // A component that registered before can still reach it at the same address.
+    const response = await client.registerFactory({ info: camera, factoryEndpoint: "components:7001" });
+    expect(response.factoryId).toBeTruthy();
+    expect(registry.factories).toHaveLength(2);
+  });
+
+  test("if its port was taken while paused, start explains, and works once the port is free", async () => {
+    const registry = await startRegistry();
+    await registryClient(registry).registerFactory({ info: camera, factoryEndpoint: "components:7000" });
+    const address = registry.address;
+    await registry.pause();
+
+    const squatter = await listenOn(address);
+    const error = await registry.start().catch((e: Error) => e.message);
+    expect(error).toContain(`${address}, where this registry was listening, has been taken by another program`);
+    expect(registry.isRunning).toBe(false);
+    expect(registry.factories).toHaveLength(1);
+
+    await new Promise((resolve) => squatter.close(resolve));
+    await registry.start();
+    expect(registry.address).toBe(address);
+  });
+
+  test("a port that's taken from the start is reported plainly", async () => {
+    const squatter = await listenOn("127.0.0.1:0");
+    const { port } = squatter.address() as AddressInfo;
+    const registry = new Registry(`127.0.0.1:${port}`);
+    registries.push(registry);
+    try {
+      const error = await registry.start().catch((e: Error) => e.message);
+      expect(error).toBe(
+        `Can't start: 127.0.0.1:${port} is already in use. Stop whatever is using it, or make a Registry with another port.`,
+      );
+    } finally {
+      await new Promise((resolve) => squatter.close(resolve));
+    }
   });
 
   test("exit stops serving, forgets registrations, and is final", async () => {

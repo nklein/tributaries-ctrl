@@ -7,12 +7,31 @@ import { formatAddress, parseListenAddress, type ListenAddress } from "./address
 /** How long `stop()` lets in-flight calls finish before dropping connections. */
 const STOP_GRACE_MS = 5000;
 
+/** Thrown by `GrpcServer.start()` when its port is taken. */
+export class AddressInUseError extends Error {
+  readonly code = "EADDRINUSE";
+  /** True if this server had been listening on the port before, and lost it. */
+  readonly reused: boolean;
+
+  constructor(address: string, reused: boolean) {
+    super(`${address} is already in use`);
+    this.name = "AddressInUseError";
+    this.reused = reused;
+  }
+}
+
 /**
  * An HTTP/2 server for Connect routes. It speaks gRPC, which is what
  * components in other languages use, as well as gRPC-Web and Connect.
  */
 export class GrpcServer {
-  readonly #listen: ListenAddress;
+  /**
+   * Where to listen. When asked for port 0, the port it gets the first time
+   * replaces the 0, so it listens on the same port every time it starts, and
+   * clients that learned the address can keep using it.
+   */
+  #listen: ListenAddress;
+  #hasListened = false;
   readonly #routes: (router: ConnectRouter) => void;
   #server: http2.Http2Server | undefined;
   readonly #sessions = new Set<http2.ServerHttp2Session>();
@@ -27,7 +46,7 @@ export class GrpcServer {
     return this.#server !== undefined;
   }
 
-  /** The address being listened on, or the requested one when stopped. */
+  /** The address being listened on; when stopped, where it will listen next. */
   get address(): string {
     return this.#boundAddress ?? formatAddress(this.#listen.host, this.#listen.port);
   }
@@ -42,11 +61,14 @@ export class GrpcServer {
       session.once("close", () => this.#sessions.delete(session));
     });
 
+    const { host, port } = this.#listen;
     await new Promise<void>((resolve, reject) => {
-      server.once("error", reject);
-      const { host, port } = this.#listen;
+      const onError = (e: NodeJS.ErrnoException) => {
+        reject(e.code === "EADDRINUSE" ? new AddressInUseError(this.address, this.#hasListened) : e);
+      };
+      server.once("error", onError);
       const onListening = () => {
-        server.off("error", reject);
+        server.off("error", onError);
         resolve();
       };
       if (host === "") server.listen(port, onListening);
@@ -54,7 +76,9 @@ export class GrpcServer {
     });
 
     const bound = server.address() as AddressInfo;
-    this.#boundAddress = formatAddress(this.#listen.host || bound.address, bound.port);
+    this.#boundAddress = formatAddress(host || bound.address, bound.port);
+    this.#listen = { host, port: bound.port };
+    this.#hasListened = true;
     this.#server = server;
   }
 

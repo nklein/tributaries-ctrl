@@ -32,7 +32,7 @@ factories; you call it to find them.
 
 | Property | Type | |
 |---|---|---|
-| `address` | `string` | Where it's listening, with the real port once started. |
+| `address` | `string` | Where it's listening, with the real port once started. When not running, where `start()` will listen. |
 | `isRunning` | `boolean` | True between `start()` and `pause()` or `exit()`. |
 | `exited` | `boolean` | True once `exit()` has been called. |
 | `factories` | `Factory[]` | Every registered factory, oldest first. Empty after `exit()`. |
@@ -48,6 +48,15 @@ and exits once, for good. After `exit()`, every other method throws.
 ### `await registry.start()`
 
 Start listening for factories. Does nothing if already running.
+
+It listens on the same port every time. That includes a port picked for it when
+it was made with port 0: after a `pause()`, `start()` asks for that same port
+again, because components keep calling the address they registered with.
+
+If the port is in use, it throws and stays paused, with its registrations, so
+you can free the port and call `start()` again. The message says whether the
+port was taken from the start or by another program while the registry was
+paused.
 
 ### `await registry.pause()`
 

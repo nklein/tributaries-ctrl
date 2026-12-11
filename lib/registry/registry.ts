@@ -2,7 +2,7 @@ import { Factory } from "../factory/factory.ts";
 import type { Instance } from "../instance/instance.ts";
 import { componentMessage, isResourceExhausted } from "../rpc/errors.ts";
 import { RpcConnectionCache } from "../rpc/connection-cache.ts";
-import { GrpcServer } from "../rpc/server.ts";
+import { AddressInUseError, GrpcServer } from "../rpc/server.ts";
 import { FactoryRegistrations, registryRoutes } from "./service.ts";
 
 /** @internal What tests may swap out. Not exported from lib/index.ts. */
@@ -65,7 +65,7 @@ export class Registry {
     return this.#exited;
   }
 
-  /** The address being listened on, or the requested one when not running. */
+  /** The address being listened on; when not running, where `start()` will listen. */
   get address(): string {
     return this.#server.address;
   }
@@ -79,10 +79,31 @@ export class Registry {
     return this.#registrations.list().map((r) => this.#factoryFor(r.id));
   }
 
-  /** Start serving RegistryService. Does nothing if already running. */
+  /**
+   * Start serving RegistryService. Does nothing if already running.
+   *
+   * It listens on the same port every time, including a port picked for it
+   * when it was given port 0, because components keep calling the address
+   * they registered with.
+   *
+   * @throws If the port is taken, saying by whom it's needed. The registry
+   *   stays paused, with its registrations, so `start()` can be tried again.
+   */
   async start(): Promise<void> {
     this.#checkNotExited();
-    await this.#server.start();
+    try {
+      await this.#server.start();
+    } catch (e) {
+      if (!(e instanceof AddressInUseError)) throw e;
+      throw new Error(
+        e.reused
+          ? `Can't start: ${this.address}, where this registry was listening, has been taken by another program. ` +
+              `Components registered here still call that address, so stop whatever is using it and call start() ` +
+              `again, or exit() this registry and make a new one.`
+          : `Can't start: ${this.address} is already in use. Stop whatever is using it, or make a Registry with ` +
+              `another port.`,
+      );
+    }
   }
 
   /**
