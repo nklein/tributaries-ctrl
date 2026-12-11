@@ -159,6 +159,36 @@ await posLog.connect(walk)
 await posLog.start()
 ```
 
+**Turn distances into weights.** `inverse-square` replaces each distance `d` with
+`alpha / (epsilon² + d²)`, the sort of coupling strength a model might use, where
+near neighbors count for much more than far ones. Give it its own log:
+
+```ts
+const [weights, weightLog] = await registry.createInstances(["inverse-square/symmetric/1", "log/symmetric/1"])
+await weightLog.configure({ label: "weights" })
+await weights.connect(dist)
+await weightLog.connect(weights)
+await Promise.all([weights, weightLog].map((i) => i.start()))
+await weights.configuration()   // { alpha: 1, epsilon: 0.01, square: true }
+```
+
+```
+weights seq=31 6 entries: w1~w1=(1e+04) w1~w2=(3.376) w1~w3=(2.177) w2~w2=(1e+04) w2~w3=(23.84) w3~w3=(1e+04)
+```
+
+Each walker paired with itself is at distance 0, so it gets the largest possible
+weight, `alpha / epsilon²`. A larger `epsilon` softens the weights, because
+distances smaller than `epsilon` stop counting for more:
+
+```ts
+await weights.configure({ alpha: 0.01, epsilon: 0.05 })
+// weights seq=62 6 entries: w1~w1=(4) w1~w2=(0.02867) w1~w3=(0.0212) w2~w2=(4) w2~w3=(0.2321) w3~w3=(4)
+```
+
+If the input is already squared, as from `distances` with `squared: true`, add
+`square: false`, and `d` is used as it is. For `asymmetric/1` input, use
+`inverse-square/asymmetric/1`.
+
 ## Several component processes
 
 Start a second copy of the components in another terminal. It registers the same
