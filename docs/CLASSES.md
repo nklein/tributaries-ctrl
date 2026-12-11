@@ -184,12 +184,17 @@ phases, without changing whether the instance is running.
 
 ### `await instance.status()`
 
-What the instance reports about itself, as an `InstanceStatus`: its run state,
-its upstreams as it sees them, and how many entries its last output frame had.
+What the instance reports about itself, as an `InstanceStatus`: its run state;
+its upstreams, with whether each is connected and when its last frame arrived;
+how many entries its last output frame had; and who is subscribed to its output.
 
 ```ts
 await dist.status()
-// { state: 'running', upstreams: [ { instanceId: 'random-walk#1', dataEndpoint: '…', port: { … } } ], entryCount: 6 }
+// { state: 'running',
+//   upstreams: [ { instanceId: 'random-walk#1', dataEndpoint: '…', port: { … },
+//                  connection: 'connected', lastFrameReceived: 2026-12-11T22:40:01.250Z } ],
+//   entryCount: 6,
+//   subscribers: [ { instanceId: 'log/symmetric/1#3', peer: 'ipv4:127.0.0.1:52344', subscribedAt: … } ] }
 ```
 
 ### `await instance.connect(upstreams)`
@@ -254,6 +259,7 @@ What `instance.status()` returns.
 | `state` | `RunState` | |
 | `upstreams` | `UpstreamStatus[]` | What the instance reads from, as it reports it. |
 | `entryCount` | `number` | Entries in its last output frame; 0 for sinks. |
+| `subscribers` | `Subscriber[]` | Who is reading its output right now, oldest first; empty for sinks. |
 
 ### `RunState`
 
@@ -266,6 +272,27 @@ What `instance.status()` returns.
 | `instanceId` | `string` | The upstream instance's ID. |
 | `dataEndpoint` | `string` | Where its output is read from. |
 | `port` | `PortSpec?` | Its output port; absent if the instance didn't report a readable one. |
+| `connection` | `ConnectionState` | Whether the subscription to it is open. |
+| `lastFrameReceived` | `Date?` | When its latest frame arrived; absent if none has. |
+
+An upstream can be `"connected"` with no `lastFrameReceived`, for example when
+it's paused and hasn't sent anything yet.
+
+### `ConnectionState`
+
+`"connected"` (subscribed, with the stream open), `"connecting"` (not subscribed:
+trying, or waiting to retry after a failure), or `"unknown"` if the component
+didn't say.
+
+### `Subscriber`
+
+One open stream of an instance's output.
+
+| Field | Type | |
+|---|---|---|
+| `instanceId` | `string?` | The subscribing instance; absent if the subscriber didn't say, such as a debugging tool. |
+| `peer` | `string` | Its network address as the instance sees it, such as `"ipv4:127.0.0.1:52344"`. |
+| `subscribedAt` | `Date?` | When the stream opened. |
 
 ### `Configuration`
 

@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
+import { timestampFromMs } from "@bufbuild/protobuf/wkt";
 import { FactoryInfoSchema } from "@buf/nklein_tributaries-proto.bufbuild_es/tributaries/v1/factory_pb.js";
 import { KeyKind } from "@buf/nklein_tributaries-proto.bufbuild_es/tributaries/v1/port_pb.js";
 import {
+  ConnectionState,
   GetStatusResponseSchema,
   RunState,
 } from "@buf/nklein_tributaries-proto.bufbuild_es/tributaries/v1/instance_pb.js";
@@ -63,16 +65,24 @@ describe("toFactoryDescription", () => {
 });
 
 describe("toInstanceStatus", () => {
-  test("gives readable run states and plain upstream ports", () => {
+  test("gives readable states, plain ports, and Dates", () => {
     const response = create(GetStatusResponseSchema, {
       state: RunState.EXITING,
       entryCount: 4,
       upstreams: [
         {
-          instanceId: "walk#1",
-          dataEndpoint: "components:7000",
-          port: { type: { keyKind: KeyKind.SINGLE, dimension: 2 } },
+          upstream: {
+            instanceId: "walk#1",
+            dataEndpoint: "components:7000",
+            port: { type: { keyKind: KeyKind.SINGLE, dimension: 2 } },
+          },
+          state: ConnectionState.CONNECTED,
+          lastFrameReceived: timestampFromMs(Date.UTC(2026, 11, 11, 12, 0, 0, 250)),
         },
+      ],
+      subscribers: [
+        { instanceId: "log#2", peer: "ipv4:127.0.0.1:5000", subscribedAt: timestampFromMs(Date.UTC(2026, 11, 11)) },
+        { peer: "ipv6:[::1]:6000" },
       ],
     });
     expect(toInstanceStatus(response)).toStrictEqual({
@@ -83,19 +93,26 @@ describe("toInstanceStatus", () => {
           instanceId: "walk#1",
           dataEndpoint: "components:7000",
           port: { keyKind: "single", dimension: 2, entries: { min: 0 } },
+          connection: "connected",
+          lastFrameReceived: new Date(Date.UTC(2026, 11, 11, 12, 0, 0, 250)),
         },
+      ],
+      subscribers: [
+        { instanceId: "log#2", peer: "ipv4:127.0.0.1:5000", subscribedAt: new Date(Date.UTC(2026, 11, 11)) },
+        { peer: "ipv6:[::1]:6000" },
       ],
     });
   });
 
-  test("an unspecified state is unknown, and an unreadable port is left out", () => {
+  test("unspecified states are unknown, and what can't be read is left out", () => {
     const response = create(GetStatusResponseSchema, {
-      upstreams: [{ instanceId: "x", dataEndpoint: "e:1", port: {} }],
+      upstreams: [{ upstream: { instanceId: "x", dataEndpoint: "e:1", port: {} } }],
     });
     expect(toInstanceStatus(response)).toStrictEqual({
       state: "unknown",
       entryCount: 0,
-      upstreams: [{ instanceId: "x", dataEndpoint: "e:1" }],
+      upstreams: [{ instanceId: "x", dataEndpoint: "e:1", connection: "unknown" }],
+      subscribers: [],
     });
   });
 });

@@ -11,7 +11,7 @@
     "repl": "bun cli/repl.ts"
   },
   "dependencies": {
-    "@buf/nklein_tributaries-proto.bufbuild_es": "^2.17.0-20261210234838-e505104a1bcf.1",
+    "@buf/nklein_tributaries-proto.bufbuild_es": "^2.17.0-20261211223134-5cd4ed1fd65f.1",
     "@bufbuild/protobuf": "^2.17.0",
     "@bufbuild/protovalidate": "^1.3.2",
     "@connectrpc/connect": "^2.4.0",

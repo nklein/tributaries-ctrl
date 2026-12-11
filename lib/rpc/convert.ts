@@ -3,11 +3,14 @@ import { KeyKind as ProtoKeyKind } from "@buf/nklein_tributaries-proto.bufbuild_
 import type { Bounds as ProtoBounds, Port } from "@buf/nklein_tributaries-proto.bufbuild_es/tributaries/v1/port_pb.js";
 import type { FactoryInfo } from "@buf/nklein_tributaries-proto.bufbuild_es/tributaries/v1/factory_pb.js";
 import {
+  ConnectionState as ProtoConnectionState,
   RunState as ProtoRunState,
   type GetStatusResponse,
 } from "@buf/nklein_tributaries-proto.bufbuild_es/tributaries/v1/instance_pb.js";
+import { timestampDate } from "@bufbuild/protobuf/wkt";
 import type {
   Bounds,
+  ConnectionState,
   FactoryDescription,
   InstanceStatus,
   JsonSchema,
@@ -20,6 +23,11 @@ const RUN_STATES: Partial<Record<ProtoRunState, RunState>> = {
   [ProtoRunState.PAUSED]: "paused",
   [ProtoRunState.RUNNING]: "running",
   [ProtoRunState.EXITING]: "exiting",
+};
+
+const CONNECTION_STATES: Partial<Record<ProtoConnectionState, ConnectionState>> = {
+  [ProtoConnectionState.CONNECTED]: "connected",
+  [ProtoConnectionState.CONNECTING]: "connecting",
 };
 
 const KEY_KINDS: Partial<Record<ProtoKeyKind, KeyKind>> = {
@@ -52,20 +60,34 @@ export function toFactoryDescription(info: FactoryInfo): FactoryDescription {
   };
 }
 
-/** Convert a GetStatusResponse. An upstream port that can't be read is left out. */
+/**
+ * Convert a GetStatusResponse. An upstream port that can't be read is left
+ * out, and so are missing times.
+ */
 export function toInstanceStatus(response: GetStatusResponse): InstanceStatus {
   return {
     state: RUN_STATES[response.state] ?? "unknown",
-    upstreams: response.upstreams.map((u) => {
+    upstreams: response.upstreams.map(({ upstream, state, lastFrameReceived }) => {
       let port: PortSpec | undefined;
       try {
-        port = u.port && toPortSpec(u.port, "port");
+        port = upstream?.port && toPortSpec(upstream.port, "port");
       } catch {
         port = undefined;
       }
-      return { instanceId: u.instanceId, dataEndpoint: u.dataEndpoint, ...(port && { port }) };
+      return {
+        instanceId: upstream?.instanceId ?? "",
+        dataEndpoint: upstream?.dataEndpoint ?? "",
+        ...(port && { port }),
+        connection: CONNECTION_STATES[state] ?? "unknown",
+        ...(lastFrameReceived && { lastFrameReceived: timestampDate(lastFrameReceived) }),
+      };
     }),
     entryCount: response.entryCount,
+    subscribers: response.subscribers.map((s) => ({
+      ...(s.instanceId && { instanceId: s.instanceId }),
+      peer: s.peer,
+      ...(s.subscribedAt && { subscribedAt: timestampDate(s.subscribedAt) }),
+    })),
   };
 }
 

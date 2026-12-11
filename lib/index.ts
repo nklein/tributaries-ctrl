@@ -5,11 +5,13 @@ export { Factory } from "./factory/factory.ts";
 export { Instance, type Configuration } from "./instance/instance.ts";
 export type {
   Bounds,
+  ConnectionState,
   FactoryDescription,
   InstanceStatus,
   JsonSchema,
   KeyKind,
   PortSpec,
   RunState,
+  Subscriber,
   UpstreamStatus,
 } from "./types.ts";

@@ -10,6 +10,7 @@ import {
   type FactoryInfo,
 } from "@buf/nklein_tributaries-proto.bufbuild_es/tributaries/v1/factory_pb.js";
 import {
+  ConnectionState,
   InstanceService,
   RunState,
   type Upstream,
@@ -112,7 +113,8 @@ export class FakeHost {
         const instance = this.#instance(req.instanceId);
         return {
           state: instance.state === "running" ? RunState.RUNNING : RunState.PAUSED,
-          upstreams: instance.upstreams,
+          // The fake reports every upstream as connected and has no subscribers.
+          upstreams: instance.upstreams.map((upstream) => ({ upstream, state: ConnectionState.CONNECTED })),
           entryCount: instance.entryCount,
         };
       },

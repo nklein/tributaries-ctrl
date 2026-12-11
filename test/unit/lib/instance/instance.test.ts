@@ -69,11 +69,13 @@ describe("status", () => {
           instanceId: walk.id,
           dataEndpoint: walk.dataEndpoint!,
           port: { keyKind: "single", dimension: 2, entries: { min: 0, max: 50 } },
+          connection: "connected",
         },
       ],
       entryCount: 3,
+      subscribers: [],
     });
-    expect(await walk.status()).toEqual({ state: "paused", upstreams: [], entryCount: 0 });
+    expect(await walk.status()).toEqual({ state: "paused", upstreams: [], entryCount: 0, subscribers: [] });
   });
 
   test("refuses once the instance has exited", async () => {

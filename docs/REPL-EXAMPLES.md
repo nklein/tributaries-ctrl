@@ -61,10 +61,11 @@ The `30` lets `createInstances` wait up to 30 seconds for the factories to
 register, in case terminal 2 isn't running yet.
 
 The log appears in **terminal 2**, about once a second, one entry per pair of
-walkers:
+walkers. That includes each walker paired with itself at distance 0, so that a
+single walker still shows up rather than looking like nobody is there:
 
 ```
-seq=31 3 entries: w1~w2=(0.1306) w1~w3=(0.8047) w2~w3=(0.8938)
+seq=31 6 entries: w1~w1=(0) w1~w2=(0.1306) w1~w3=(0.8047) w2~w2=(0) w2~w3=(0.8938) w3~w3=(0)
 ```
 
 To see it more often, or to tell several logs apart:
@@ -107,12 +108,23 @@ await walk.start()
 ```
 
 **Ask an instance how it's doing.** For the distances adapter, `entryCount` is
-the number of pairs in its last frame: 6 for 4 walkers, 15 for 6.
+the number of pairs in its last frame, self-pairs included: 10 for 4 walkers, 21
+for 6. Each upstream shows whether it's connected and when its last frame came,
+and `subscribers` lists who is reading this instance's output:
 
 ```ts
 await dist.status()
-// { state: 'running', upstreams: [ { instanceId: 'random-walk#1', dataEndpoint: '…', port: { keyKind: 'single', … } } ], entryCount: 15 }
+// {
+//   state: 'running',
+//   upstreams: [ { instanceId: 'random-walk#1', dataEndpoint: '…', port: { … },
+//                  connection: 'connected', lastFrameReceived: 2026-12-11T22:40:01.250Z } ],
+//   entryCount: 21,
+//   subscribers: [ { instanceId: 'log/symmetric/1#3', peer: 'ipv4:127.0.0.1:52344', subscribedAt: … } ]
+// }
 ```
+
+Pause the walk, and `lastFrameReceived` stops changing. Exit it, and its
+`connection` becomes `'connecting'`, because distances keeps trying to resubscribe.
 
 **Start the walk over.** `reset` gives new walkers, without pausing:
 
