@@ -1,0 +1,200 @@
+# Classes and types
+
+Everything here is exported from `lib/index.ts`. In the interactive session
+(`bun run repl`), `Registry`, `Factory`, and `Instance` are already loaded.
+
+You only construct a `Registry` yourself. You get `Factory` objects from the
+registry, and `Instance` objects from a factory.
+
+All methods that talk to a component return promises. Those calls give up after
+10 seconds rather than hang.
+
+## Errors
+
+- **Mistakes caught before any call** throw a plain `Error` whose message says
+  what's wrong, such as `random-walk#1 outputs single/2, but log/symmetric/1#3
+  takes pair-symmetric/1`.
+- **Errors reported by a component** are `ConnectError`s, a kind of `Error`
+  whose message has the gRPC status in brackets followed by the component's own
+  message, such as `[invalid_argument] count: -5 is less than the minimum of 0`.
+
+## Registry
+
+The control plane's registry. Component processes call it to register their
+factories; you call it to find them.
+
+### `new Registry(address)`
+
+`address` is where to listen: `"host:port"`, `":port"` (all interfaces),
+`"[::1]:port"`, or a port number. Port 0 picks a free port.
+
+### Properties
+
+| Property | Type | |
+|---|---|---|
+| `address` | `string` | Where it's listening, with the real port once started. |
+| `isRunning` | `boolean` | True between `start()` and `stop()`. |
+| `factories` | `Factory[]` | Every registered factory, oldest first. |
+
+Registrations survive `stop()` and `start()`, because the component processes
+behind them keep running. When a factory registers again with the same name and
+endpoint, for example after its process restarts, the new registration replaces
+the old one.
+
+### `await registry.start()`
+
+Start listening for factories. Does nothing if already running.
+
+### `await registry.stop()`
+
+Stop listening and close the connections to components. `Factory` and `Instance`
+objects keep working afterward and reconnect when used. Does nothing if not
+running.
+
+### `await registry.getFactory(spec)`
+
+Find a factory that can make another instance. `spec` is either:
+
+- a name, such as `"random-walk"`: any registered factory with that name that
+  hasn't reached its `maxInstances`, preferring the one with the fewest
+  instances; or
+- `"name@host:port"`: the factory with that name at that endpoint.
+
+Throws if no registered factory matches, listing the names that are registered,
+or if every match is already at its maximum.
+
+### `await registry.getFactories(specs)`
+
+`getFactory` for each spec in a list, returning the factories in the same order.
+When a name appears more than once, each one counts as another instance to be
+made, so they're spread over factories with room for all of them.
+
+```ts
+const [a, b] = await registry.getFactories(["random-walk", "log/single/2@localhost:6001"])
+```
+
+## Factory
+
+A registered factory. Get one from `registry.factories`, `getFactory`, or
+`getFactories`.
+
+### Properties
+
+| Property | Type | |
+|---|---|---|
+| `name` | `string` | Such as `"random-walk"` or `"log/single/2"`. |
+| `endpoint` | `string` | The component process, `"host:port"`. |
+| `info` | `FactoryDescription` | What it makes: ports, limits, configuration schema. |
+| `id` | `string` | The ID the registry assigned when it registered. |
+| `registeredAt` | `Date` | When it registered. |
+| `instances` | `Instance[]` | Instances made through this factory that haven't exited. |
+| `hasCapacity` | `boolean` | False once it has `info.maxInstances` live instances. |
+
+The instance count only includes instances made through this control plane.
+
+### `await factory.createInstance()`
+
+Make a new instance. It starts paused. Throws if the factory is no longer
+registered or already has its maximum number of instances.
+
+## Instance
+
+A component instance. Get one from `factory.createInstance()`.
+
+### Properties
+
+| Property | Type | |
+|---|---|---|
+| `id` | `string` | Such as `"random-walk#3"`; chosen by the component. |
+| `factoryName` | `string` | The factory that made it. |
+| `controlEndpoint` | `string` | Where it takes control calls. |
+| `dataEndpoint` | `string \| undefined` | Where it serves its output; absent for sinks. |
+| `upstreams` | `Instance[]` | What it reads from, as last set by `connect()`. |
+| `exited` | `boolean` | True once `exit()` has succeeded. |
+
+After `exit()`, every other method throws.
+
+### `await instance.start()` and `await instance.pause()`
+
+Begin or resume producing frames, or stop producing them while keeping internal
+state. Starting a running instance or pausing a paused one does nothing.
+
+### `await instance.configure(config)`
+
+Replace the **whole** configuration with `config`, a plain object. Settings you
+leave out return to their defaults, so to change one setting, start from the
+current configuration:
+
+```ts
+await walk.configure({ ...(await walk.configuration()), count: 5 })
+```
+
+The component checks `config` against its factory's schema
+(`factory.info.configurationSchema`). If it doesn't fit, the call throws and the
+old configuration stays in effect. A running instance applies the new
+configuration without stopping.
+
+### `await instance.configuration()`
+
+The configuration in effect, with defaults filled in.
+
+### `await instance.connect(upstreams)`
+
+Read from `upstreams`, a single `Instance` or an array, replacing any earlier
+upstreams. An empty array disconnects. Works while running.
+
+Before calling the component, it checks that:
+
+- each upstream's output type matches this instance's input type;
+- the number of upstreams is within `info.upstreams` for this instance's factory
+  (usually exactly one);
+- no upstream has exited, lacks an output, or appears twice.
+
+### `await instance.exit()`
+
+Shut the instance down. Does nothing if it has already exited. Exiting frees its
+slot under the factory's `maxInstances`.
+
+## Types
+
+### `FactoryDescription`
+
+What a factory makes, with the protocol's defaults filled in.
+
+| Field | Type | |
+|---|---|---|
+| `name` | `string` | |
+| `description` | `string` | |
+| `maxInstances` | `number?` | Absent when unlimited. |
+| `input` | `PortSpec?` | Absent for sources. |
+| `output` | `PortSpec?` | Absent for sinks. |
+| `upstreams` | `Bounds` | How many upstreams an instance takes. |
+| `configurationSchema` | `JsonSchema?` | The configuration's JSON Schema, if published. |
+
+### `PortSpec`
+
+One side of a component.
+
+| Field | Type | |
+|---|---|---|
+| `keyKind` | `KeyKind` | How entries are keyed. |
+| `dimension` | `number` | Values per entry, 1 through 16. |
+| `entries` | `Bounds` | How many entries per frame it handles. |
+
+### `KeyKind`
+
+`"single"` (one ID per entry, such as a person), `"pair-symmetric"` (an
+unordered pair of IDs, such as a distance), or `"pair-asymmetric"` (an ordered
+pair, such as one person's influence on another).
+
+### `Bounds`
+
+`{ min: number, max?: number }`: a count range. `max` is absent when unbounded.
+
+### `Configuration`
+
+`{ [key: string]: unknown }`: an instance's configuration, a JSON object.
+
+### `JsonSchema`
+
+A JSON Schema document: an object, or `true` / `false`.

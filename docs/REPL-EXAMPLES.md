@@ -1,0 +1,169 @@
+# REPL examples
+
+These use the components from
+[tributaries-base-components](https://github.com/nklein/tributaries-base-components):
+a random-walk source, a few adapters, and a logging sink. See
+[CLASSES.md](CLASSES.md) for everything used here.
+
+## Setup
+
+You need two terminals. Start order doesn't matter, because the components keep
+retrying until the registry answers.
+
+**Terminal 1: the control plane.**
+
+```sh
+cd tributaries-ctrl
+bun run repl
+```
+
+```ts
+const registry = new Registry("localhost:5700")
+await registry.start()
+```
+
+**Terminal 2: the components.**
+
+```sh
+cd tributaries-base-components
+uv run tributaries-base --registry localhost:5700
+```
+
+Back in the REPL, the factories should have registered:
+
+```ts
+registry
+// Registry { address: 'localhost:5700', isRunning: true, factories: [ 'random-walk@localhost:…', … ] }
+registry.factories.map(f => f.name)
+```
+
+## Looking at a factory
+
+```ts
+const rw = await registry.getFactory("random-walk")
+rw.info                       // ports, limits, configuration schema
+rw.info.output                // { keyKind: 'single', dimension: 2, entries: { min: 0 } }
+rw.info.configurationSchema   // the settings it accepts, with defaults and descriptions
+```
+
+## A pipeline: walkers, their distances, and a log
+
+```ts
+const [walkF, distF, logF] = await registry.getFactories(["random-walk", "distances/single/2", "log/symmetric/1"])
+const walk = await walkF.createInstance()
+const dist = await distF.createInstance()
+const log = await logF.createInstance()
+
+await walk.configure({ count: 3 })
+await dist.connect(walk)
+await log.connect(dist)
+await Promise.all([log, dist, walk].map((i) => i.start()))
+```
+
+The log appears in **terminal 2**, about once a second, one entry per pair of
+walkers:
+
+```
+seq=31 3 entries: w1~w2=(0.1306) w1~w3=(0.8047) w2~w3=(0.8938)
+```
+
+To see it more often, or to tell several logs apart:
+
+```ts
+await log.configure({ interval_s: 0.25, label: "pairs" })
+```
+
+## Things to try
+
+**Change the configuration while running.** Pairs appear and disappear in the log:
+
+```ts
+await walk.configure({ count: 5 })
+await walk.configure({ count: 2 })
+```
+
+**Remember that `configure` replaces everything.** Settings you leave out go back
+to their defaults. To change one setting and keep the rest:
+
+```ts
+await walk.configure({ count: 4, churn: 0.05 })   // churn: walkers now and then replaced by new IDs
+await walk.configure({ ...(await walk.configuration()), count: 6 })   // keeps churn
+await walk.configuration()
+```
+
+**See a rejected configuration.** The component's message says why, and the old
+configuration stays in effect:
+
+```ts
+await walk.configure({ count: -5 })
+// Uncaught ConnectError: [invalid_argument] count: -5 is less than the minimum of 0
+```
+
+**Pause and resume.** The log goes quiet while the walk is paused:
+
+```ts
+await walk.pause()
+await walk.start()
+```
+
+**Try a connection that doesn't fit.** It's refused before anything is sent:
+
+```ts
+await log.connect(walk)
+// Uncaught: Error: random-walk#1 outputs single/2, but log/symmetric/1#3 takes pair-symmetric/1
+```
+
+**Rewire while running.** Add a clipping step between the walk and the distances:
+
+```ts
+const clip = await (await registry.getFactory("rect-clip")).createInstance()
+await clip.configure({ x_min: 0, x_max: 0.5, y_min: 0, y_max: 1 })   // the left half only
+await clip.connect(walk)
+await clip.start()
+await dist.connect(clip)     // now only walkers in the left half are paired
+dist.upstreams               // [ clip ]
+```
+
+**Log positions directly.** One factory exists per port type:
+
+```ts
+const posLog = await (await registry.getFactory("log/single/2")).createInstance()
+await posLog.configure({ label: "positions" })
+await posLog.connect(walk)
+await posLog.start()
+```
+
+## Several component processes
+
+Start a second copy of the components in another terminal. It registers the same
+factory names at a different endpoint:
+
+```sh
+uv run tributaries-base --registry localhost:5700 --only random-walk
+```
+
+```ts
+registry.factories.filter(f => f.name === "random-walk").map(f => f.endpoint)
+await registry.getFactory("random-walk")                    // whichever has room
+await registry.getFactory("random-walk@localhost:51234")    // a specific one
+```
+
+## Cleaning up
+
+```ts
+await Promise.all([posLog, log, dist, clip, walk].map((i) => i.exit()))
+await registry.stop()
+```
+
+Ctrl-C in terminal 2 unregisters its factories and exits its instances.
+
+## Troubleshooting
+
+- **The factory list stays empty.** Check that both sides use the same address. If
+  `localhost` doesn't work, use `127.0.0.1:5700` on both sides; `localhost` can
+  mean IPv6 on one side and IPv4 on the other.
+- **`No factory "x" is registered`.** The error lists the names that are. Factories
+  that work on any port type have the type in their name, such as `log/single/2`.
+- **A call hangs, then fails after 10 seconds.** The component process probably
+  stopped. Its factories stay listed until it unregisters, which happens on Ctrl-C
+  but not if it crashes.
