@@ -17,9 +17,12 @@ export interface RegistryInternals {
  *
  *     const registry = new Registry("localhost:5700");
  *     await registry.start();
- *     const [a, b] = await registry.getFactories(["factory-a", "factory-b@host:5701"]);
+ *     const [a, b] = await registry.createInstances(["factory-a", "factory-b@host:5701"]);
  *     ...
- *     await registry.stop();
+ *     await registry.exit();
+ *
+ * Like an Instance, it can be started and paused any number of times, and
+ * exits once, for good.
  */
 export class Registry {
   readonly #registrations: FactoryRegistrations;
@@ -34,6 +37,7 @@ export class Registry {
    * give a component that refused for being full room for another instance.
    */
   #roomChanges = 0;
+  #exited = false;
 
   /**
    * @param address Where to listen: "host:port", ":port", or a port number.
@@ -51,19 +55,25 @@ export class Registry {
     });
   }
 
-  /** True between a successful `start()` and the next `stop()`. */
+  /** True between a successful `start()` and the next `pause()` or `exit()`. */
   get isRunning(): boolean {
     return this.#server.isRunning;
   }
 
-  /** The address being listened on, or the requested one when stopped. */
+  /** True once `exit()` has been called. Every other method then throws. */
+  get exited(): boolean {
+    return this.#exited;
+  }
+
+  /** The address being listened on, or the requested one when not running. */
   get address(): string {
     return this.#server.address;
   }
 
   /**
-   * Every registered factory, oldest first. Registrations survive `stop()`
-   * and `start()`, because the factories behind them keep running.
+   * Every registered factory, oldest first. Registrations survive `pause()`
+   * and `start()`, because the factories behind them keep running. Empty
+   * after `exit()`.
    */
   get factories(): Factory[] {
     return this.#registrations.list().map((r) => this.#factoryFor(r.id));
@@ -71,17 +81,52 @@ export class Registry {
 
   /** Start serving RegistryService. Does nothing if already running. */
   async start(): Promise<void> {
+    this.#checkNotExited();
     await this.#server.start();
   }
 
   /**
-   * Stop serving and close connections to factories and instances. Factory
-   * and Instance objects still work afterward; they reconnect when used.
+   * Stop serving, freeing the port, and close connections to factories and
+   * instances. Registrations are kept, and Factory and Instance objects still
+   * work; they reconnect when used. `start()` picks up where it left off.
    * Does nothing if not running.
    */
-  async stop(): Promise<void> {
+  async pause(): Promise<void> {
+    this.#checkNotExited();
     await this.#server.stop();
     this.#rpc.close();
+  }
+
+  /**
+   * Shut down for good: stop serving, exit every instance this registry
+   * made, close connections, and forget every registration. Lookups that are
+   * waiting fail. Does nothing if already exited.
+   *
+   * @throws After finishing, if some instances couldn't be told to exit,
+   *   such as when their component process has gone away. The registry has
+   *   exited regardless.
+   */
+  async exit(): Promise<void> {
+    if (this.#exited) return;
+    this.#exited = true;
+    await this.#server.stop();
+
+    const instances = [...this.#factories.values()].flatMap((f) => f.instances);
+    const results = await Promise.allSettled(instances.map((i) => i.exit()));
+    this.#rpc.close();
+    this.#registrations.clear(); // also wakes waiting lookups, which then fail
+    this.#factories.clear();
+
+    const failed = results.flatMap((r, k) =>
+      r.status === "rejected" ? [`${instances[k]!.id}: ${componentMessage(r.reason)}`] : [],
+    );
+    if (failed.length > 0) {
+      throw new Error(`The registry has exited, but these instances may still be running:\n  ${failed.join("\n  ")}`);
+    }
+  }
+
+  #checkNotExited(): void {
+    if (this.#exited) throw new Error("This registry has exited. Make a new Registry to start again.");
   }
 
   /**
@@ -111,6 +156,7 @@ export class Registry {
   async getFactories(specs: string[], timeoutSeconds = 0): Promise<Factory[]> {
     const deadline = deadlineFor(timeoutSeconds);
     for (;;) {
+      this.#checkNotExited();
       const found = this.#findFactories(specs);
       if (!(found instanceof Error)) return found;
       const remaining = deadline - Date.now();
@@ -152,6 +198,7 @@ export class Registry {
 
     try {
       for (;;) {
+        this.#checkNotExited();
         const todo = specs.flatMap((_, i) => (made[i] ? [] : [i]));
         if (todo.length === 0) return made as Instance[];
 
@@ -265,7 +312,10 @@ export class Registry {
   [Symbol.for("nodejs.util.inspect.custom")]() {
     const factories = this.factories.map((f) => `${f.name}@${f.endpoint}`);
     // A throwaway class named Registry, so the output is labeled "Registry".
-    return Object.assign(new (class Registry {})(), { address: this.address, isRunning: this.isRunning, factories });
+    const shown = this.#exited
+      ? { address: this.address, exited: true }
+      : { address: this.address, isRunning: this.isRunning, factories };
+    return Object.assign(new (class Registry {})(), shown);
   }
 
   #factoryFor(id: string): Factory {

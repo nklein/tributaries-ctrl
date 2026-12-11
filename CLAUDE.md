@@ -92,8 +92,10 @@ factory's original `output` message (`FactoryRegistration.outputPort`), and
 
 - Put the data callers want to read in public `readonly` fields. The REPL prints
   own fields but not getters, so keep internal state in `#private` fields.
-- `start()`/`stop()` and the like do nothing when the object is already in that
-  state, rather than throwing.
+- `start()`/`pause()` and the like do nothing when the object is already in that
+  state, rather than throwing. `Registry` and `Instance` both use `start()`,
+  `pause()`, and `exit()`: pausing can be undone, exiting can't, and after
+  `exit()` every other method throws.
 - Error messages say what to do or what exists, such as listing the registered
   factory names when a lookup fails.
 - When you add something to `lib/index.ts` that's meant for interactive use, add it

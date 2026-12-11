@@ -327,3 +327,76 @@ describe("createInstances", () => {
     expect(host.createCalls).toBe(0);
   });
 });
+
+describe("exit", () => {
+  test("exits every instance the registry made and forgets its factories", async () => {
+    const first = new FakeHost("first:7000", [source("a"), source("b")]);
+    const second = new FakeHost("second:7000", [source("a")]);
+    const { registry } = inMemoryRegistry([first, second]);
+    const instances = await registry.createInstances(["a", "b", "a"]);
+    const outsider = first.occupy("a"); // made elsewhere: left alone
+
+    await registry.exit();
+    expect(instances.every((i) => i.exited)).toBe(true);
+    expect([...first.live.keys()]).toEqual([outsider]);
+    expect(second.live.size).toBe(0);
+    expect(registry.factories).toEqual([]);
+  });
+
+  test("afterward, everything but exit throws", async () => {
+    const host = new FakeHost("components:7000", [source("a")]);
+    const { registry } = inMemoryRegistry([host]);
+    const factory = await registry.getFactory("a");
+    await registry.exit();
+
+    await registry.exit(); // does nothing
+    await expect(registry.start()).rejects.toThrow(/has exited/);
+    await expect(registry.pause()).rejects.toThrow(/has exited/);
+    await expect(registry.getFactory("a")).rejects.toThrow(/has exited/);
+    await expect(registry.createInstances(["a"])).rejects.toThrow(/has exited/);
+    await expect(factory.createInstance()).rejects.toThrow(/no longer registered/);
+  });
+
+  test("waiting lookups fail at once", async () => {
+    const host = new FakeHost("components:7000", [source("a")]);
+    const { registry } = inMemoryRegistry([host]);
+
+    const waiting = [
+      registry.getFactory("missing", 30).catch((e: Error) => e.message),
+      registry.createInstances(["a", "missing"], 30).catch((e: Error) => e.message),
+    ];
+    await Bun.sleep(20);
+    const started = Date.now();
+    await registry.exit();
+    expect(await Promise.all(waiting)).toEqual([expect.stringMatching(/has exited/), expect.stringMatching(/has exited/)]);
+    expect(Date.now() - started).toBeLessThan(100);
+    expect(host.createCalls).toBe(0);
+  });
+
+  test("an instance made while exiting is exited too", async () => {
+    const host = new FakeHost("components:7000", [source("a")]);
+    const { registry } = inMemoryRegistry([host]);
+    host.createDelayMs = 50;
+
+    const making = registry.createInstance("a").catch((e: Error) => e.message);
+    await Bun.sleep(10);
+    await registry.exit();
+    expect(await making).toMatch(/has exited/);
+    expect(host.live.size).toBe(0);
+  });
+
+  test("says which instances it couldn't exit, after exiting anyway", async () => {
+    const good = new FakeHost("good:7000", [source("a")]);
+    const gone = new FakeHost("gone:7000", [source("b")]);
+    const { registry } = inMemoryRegistry([good, gone]);
+    const [a, b] = await registry.createInstances(["a", "b"]);
+    gone.live.clear(); // its process restarted: the instance no longer exists
+
+    const error = await registry.exit().catch((e: Error) => e.message);
+    expect(error).toContain("may still be running");
+    expect(error).toContain(b!.id);
+    expect(error).not.toContain(a!.id);
+    expect(registry.exited).toBe(true);
+    expect(good.live.size).toBe(0);
+  });
+});

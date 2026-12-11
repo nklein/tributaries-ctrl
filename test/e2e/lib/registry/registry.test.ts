@@ -16,7 +16,7 @@ const camera: Info = { name: "camera", output: { type: { keyKind: KeyKind.SINGLE
 
 let registries: Registry[] = [];
 afterEach(async () => {
-  for (const registry of registries) await registry.stop();
+  for (const registry of registries) await registry.exit();
   registries = [];
 });
 
@@ -42,33 +42,55 @@ async function codeOf(call: Promise<unknown>): Promise<Code | undefined> {
 }
 
 describe("lifecycle", () => {
-  test("starts, reports its address, and stops", async () => {
+  test("starts, reports its address, and pauses", async () => {
     const registry = new Registry("127.0.0.1:0");
+    registries.push(registry);
     expect(registry.isRunning).toBe(false);
     await registry.start();
     expect(registry.isRunning).toBe(true);
     expect(registry.address).toMatch(/^127\.0\.0\.1:\d+$/);
     expect(registry.address).not.toBe("127.0.0.1:0");
-    await registry.stop();
+    await registry.pause();
     expect(registry.isRunning).toBe(false);
   });
 
-  test("start and stop are idempotent", async () => {
+  test("start and pause are idempotent", async () => {
     const registry = await startRegistry();
     const address = registry.address;
     await registry.start();
     expect(registry.address).toBe(address);
-    await registry.stop();
-    await registry.stop();
+    await registry.pause();
+    await registry.pause();
   });
 
-  test("stop does not hang on open connections, and registrations survive it", async () => {
+  test("pause does not hang on open connections, and registrations survive it", async () => {
     const registry = await startRegistry();
     await registryClient(registry).registerFactory({ info: camera, factoryEndpoint: "components:7000" });
     const started = Date.now();
-    await registry.stop();
+    await registry.pause();
     expect(Date.now() - started).toBeLessThan(1000);
     expect(registry.factories).toHaveLength(1);
+
+    await registry.start();
+    expect(registry.factories).toHaveLength(1);
+  });
+
+  test("exit stops serving, forgets registrations, and is final", async () => {
+    const registry = await startRegistry();
+    const client = registryClient(registry);
+    await client.registerFactory({ info: camera, factoryEndpoint: "components:7000" });
+
+    await registry.exit();
+    expect(registry.exited).toBe(true);
+    expect(registry.isRunning).toBe(false);
+    expect(registry.factories).toEqual([]);
+    expect(await codeOf(client.registerFactory({ info: camera, factoryEndpoint: "components:7000" }))).toBe(
+      Code.Unavailable,
+    );
+
+    await registry.exit(); // does nothing
+    const restart = await registry.start().catch((e: Error) => e.message);
+    expect(restart).toMatch(/has exited/);
   });
 });
 

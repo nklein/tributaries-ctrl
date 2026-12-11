@@ -33,23 +33,44 @@ factories; you call it to find them.
 | Property | Type | |
 |---|---|---|
 | `address` | `string` | Where it's listening, with the real port once started. |
-| `isRunning` | `boolean` | True between `start()` and `stop()`. |
-| `factories` | `Factory[]` | Every registered factory, oldest first. |
+| `isRunning` | `boolean` | True between `start()` and `pause()` or `exit()`. |
+| `exited` | `boolean` | True once `exit()` has been called. |
+| `factories` | `Factory[]` | Every registered factory, oldest first. Empty after `exit()`. |
 
-Registrations survive `stop()` and `start()`, because the component processes
+Registrations survive `pause()` and `start()`, because the component processes
 behind them keep running. When a factory registers again with the same name and
 endpoint, for example after its process restarts, the new registration replaces
 the old one.
+
+Like an `Instance`, a registry can be started and paused any number of times,
+and exits once, for good. After `exit()`, every other method throws.
 
 ### `await registry.start()`
 
 Start listening for factories. Does nothing if already running.
 
-### `await registry.stop()`
+### `await registry.pause()`
 
-Stop listening and close the connections to components. `Factory` and `Instance`
-objects keep working afterward and reconnect when used. Does nothing if not
+Stop listening, freeing the port, and close the connections to components.
+Registrations are kept, and `Factory` and `Instance` objects keep working; they
+reconnect when used. `start()` picks up where it left off. Does nothing if not
 running.
+
+### `await registry.exit()`
+
+Shut down for good. It:
+
+1. stops listening;
+2. exits every instance this registry made;
+3. closes connections to components;
+4. forgets every registration.
+
+Lookups still waiting for a factory fail straight away. Instances made some
+other way are left alone. Does nothing if the registry has already exited.
+
+If some instances couldn't be told to exit, for example because their component
+process has gone away, it throws once it's done, listing them. The registry has
+exited either way.
 
 ### `await registry.getFactory(spec, timeoutSeconds = 0)`
 

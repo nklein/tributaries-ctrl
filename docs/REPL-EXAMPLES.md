@@ -177,9 +177,18 @@ await registry.getFactory("random-walk@localhost:51234")    // a specific one
 ## Cleaning up
 
 ```ts
-await Promise.all([posLog, log, dist, clip, walk].map((i) => i.exit()))
-await registry.stop()
+await registry.exit()
 ```
+
+That exits every instance the registry made, then shuts the registry down. To
+keep the registry and remove only some instances, exit them yourself:
+
+```ts
+await Promise.all([posLog, clip].map((i) => i.exit()))
+```
+
+`registry.pause()` stops the registry listening without exiting anything, and
+`registry.start()` resumes it.
 
 Ctrl-C in terminal 2 unregisters its factories and exits its instances.
 
