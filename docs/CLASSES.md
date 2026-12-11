@@ -138,6 +138,21 @@ configuration without stopping.
 
 The configuration in effect, with defaults filled in.
 
+### `await instance.reset()`
+
+Clear internal state, such as a random walk's positions or an oscillator's
+phases, without changing whether the instance is running.
+
+### `await instance.status()`
+
+What the instance reports about itself, as an `InstanceStatus`: its run state,
+its upstreams as it sees them, and how many entries its last output frame had.
+
+```ts
+await dist.status()
+// { state: 'running', upstreams: [ { instanceId: 'random-walk#1', dataEndpoint: '…', port: { … } } ], entryCount: 6 }
+```
+
 ### `await instance.connect(upstreams)`
 
 Read from `upstreams`, a single `Instance` or an array, replacing any earlier
@@ -190,6 +205,28 @@ pair, such as one person's influence on another).
 ### `Bounds`
 
 `{ min: number, max?: number }`: a count range. `max` is absent when unbounded.
+
+### `InstanceStatus`
+
+What `instance.status()` returns.
+
+| Field | Type | |
+|---|---|---|
+| `state` | `RunState` | |
+| `upstreams` | `UpstreamStatus[]` | What the instance reads from, as it reports it. |
+| `entryCount` | `number` | Entries in its last output frame; 0 for sinks. |
+
+### `RunState`
+
+`"paused"`, `"running"`, `"exiting"`, or `"unknown"` if the component didn't say.
+
+### `UpstreamStatus`
+
+| Field | Type | |
+|---|---|---|
+| `instanceId` | `string` | The upstream instance's ID. |
+| `dataEndpoint` | `string` | Where its output is read from. |
+| `port` | `PortSpec?` | Its output port; absent if the instance didn't report a readable one. |
 
 ### `Configuration`
 

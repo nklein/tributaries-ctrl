@@ -1,6 +1,7 @@
 import type { Port } from "@buf/nklein_tributaries-proto.bufbuild_es/tributaries/v1/port_pb.js";
 import { CALL_TIMEOUT_MS, type RpcConnectionCache } from "../rpc/connection-cache.ts";
-import type { Bounds, FactoryDescription, PortSpec } from "../types.ts";
+import { toInstanceStatus } from "../rpc/convert.ts";
+import type { Bounds, FactoryDescription, InstanceStatus, PortSpec } from "../types.ts";
 
 /** What a Factory hands an Instance when creating it. */
 export interface InstanceInit {
@@ -66,6 +67,20 @@ export class Instance {
   /** Stop producing frames, keeping internal state. */
   async pause(): Promise<void> {
     await this.#control().pause({ instanceId: this.id }, { timeoutMs: CALL_TIMEOUT_MS });
+  }
+
+  /**
+   * Clear internal state, such as positions or phases, without changing
+   * whether the instance is running.
+   */
+  async reset(): Promise<void> {
+    await this.#control().reset({ instanceId: this.id }, { timeoutMs: CALL_TIMEOUT_MS });
+  }
+
+  /** What the instance reports: run state, upstreams, and output size. */
+  async status(): Promise<InstanceStatus> {
+    const response = await this.#control().getStatus({ instanceId: this.id }, { timeoutMs: CALL_TIMEOUT_MS });
+    return toInstanceStatus(response);
   }
 
   /**

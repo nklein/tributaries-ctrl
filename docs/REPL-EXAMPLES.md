@@ -106,6 +106,20 @@ await walk.pause()
 await walk.start()
 ```
 
+**Ask an instance how it's doing.** For the distances adapter, `entryCount` is
+the number of pairs in its last frame: 6 for 4 walkers, 15 for 6.
+
+```ts
+await dist.status()
+// { state: 'running', upstreams: [ { instanceId: 'random-walk#1', dataEndpoint: '…', port: { keyKind: 'single', … } } ], entryCount: 15 }
+```
+
+**Start the walk over.** `reset` gives new walkers, without pausing:
+
+```ts
+await walk.reset()
+```
+
 **Try a connection that doesn't fit.** It's refused before anything is sent:
 
 ```ts

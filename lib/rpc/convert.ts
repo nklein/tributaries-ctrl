@@ -2,7 +2,25 @@
 import { KeyKind as ProtoKeyKind } from "@buf/nklein_tributaries-proto.bufbuild_es/tributaries/v1/port_pb.js";
 import type { Bounds as ProtoBounds, Port } from "@buf/nklein_tributaries-proto.bufbuild_es/tributaries/v1/port_pb.js";
 import type { FactoryInfo } from "@buf/nklein_tributaries-proto.bufbuild_es/tributaries/v1/factory_pb.js";
-import type { Bounds, FactoryDescription, JsonSchema, KeyKind, PortSpec } from "../types.ts";
+import {
+  RunState as ProtoRunState,
+  type GetStatusResponse,
+} from "@buf/nklein_tributaries-proto.bufbuild_es/tributaries/v1/instance_pb.js";
+import type {
+  Bounds,
+  FactoryDescription,
+  InstanceStatus,
+  JsonSchema,
+  KeyKind,
+  PortSpec,
+  RunState,
+} from "../types.ts";
+
+const RUN_STATES: Partial<Record<ProtoRunState, RunState>> = {
+  [ProtoRunState.PAUSED]: "paused",
+  [ProtoRunState.RUNNING]: "running",
+  [ProtoRunState.EXITING]: "exiting",
+};
 
 const KEY_KINDS: Partial<Record<ProtoKeyKind, KeyKind>> = {
   [ProtoKeyKind.SINGLE]: "single",
@@ -31,6 +49,23 @@ export function toFactoryDescription(info: FactoryInfo): FactoryDescription {
     ...(info.configurationSchema !== undefined && {
       configurationSchema: parseSchema(info.configurationSchema),
     }),
+  };
+}
+
+/** Convert a GetStatusResponse. An upstream port that can't be read is left out. */
+export function toInstanceStatus(response: GetStatusResponse): InstanceStatus {
+  return {
+    state: RUN_STATES[response.state] ?? "unknown",
+    upstreams: response.upstreams.map((u) => {
+      let port: PortSpec | undefined;
+      try {
+        port = u.port && toPortSpec(u.port, "port");
+      } catch {
+        port = undefined;
+      }
+      return { instanceId: u.instanceId, dataEndpoint: u.dataEndpoint, ...(port && { port }) };
+    }),
+    entryCount: response.entryCount,
   };
 }
 

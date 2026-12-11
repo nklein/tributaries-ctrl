@@ -44,6 +44,46 @@ describe("start and pause", () => {
   });
 });
 
+describe("reset", () => {
+  test("reaches the instance without changing its run state", async () => {
+    const walk = await make("walk");
+    await walk.start();
+    await walk.reset();
+    expect(remote(walk).resets).toBe(1);
+    expect(remote(walk).state).toBe("running");
+  });
+});
+
+describe("status", () => {
+  test("reports run state, upstreams with plain ports, and entry count", async () => {
+    const walk = await make("walk");
+    const distances = await make("distances");
+    await distances.connect(walk);
+    await distances.start();
+    remote(distances).entryCount = 3;
+
+    expect(await distances.status()).toEqual({
+      state: "running",
+      upstreams: [
+        {
+          instanceId: walk.id,
+          dataEndpoint: walk.dataEndpoint!,
+          port: { keyKind: "single", dimension: 2, entries: { min: 0, max: 50 } },
+        },
+      ],
+      entryCount: 3,
+    });
+    expect(await walk.status()).toEqual({ state: "paused", upstreams: [], entryCount: 0 });
+  });
+
+  test("refuses once the instance has exited", async () => {
+    const walk = await make("walk");
+    await walk.exit();
+    await expect(walk.status()).rejects.toThrow(/has exited/);
+    await expect(walk.reset()).rejects.toThrow(/has exited/);
+  });
+});
+
 describe("configure", () => {
   test("sends an object and reads back the configuration in effect", async () => {
     const walk = await make("walk");

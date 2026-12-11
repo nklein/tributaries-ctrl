@@ -9,7 +9,11 @@ import {
   FactoryService,
   type FactoryInfo,
 } from "@buf/nklein_tributaries-proto.bufbuild_es/tributaries/v1/factory_pb.js";
-import { InstanceService, type Upstream } from "@buf/nklein_tributaries-proto.bufbuild_es/tributaries/v1/instance_pb.js";
+import {
+  InstanceService,
+  RunState,
+  type Upstream,
+} from "@buf/nklein_tributaries-proto.bufbuild_es/tributaries/v1/instance_pb.js";
 import { Registry } from "../../lib/registry/registry.ts";
 import { FactoryRegistrations } from "../../lib/registry/service.ts";
 import { RpcConnectionCache } from "../../lib/rpc/connection-cache.ts";
@@ -23,6 +27,9 @@ export interface FakeInstance {
   configuration: Record<string, unknown>;
   upstreams: Upstream[];
   connectCalls: number;
+  resets: number;
+  /** Reported by GetStatus; tests may set it. */
+  entryCount: number;
 }
 
 /** Configuration containing this key is rejected, as a schema failure would be. */
@@ -53,6 +60,8 @@ export class FakeHost {
           configuration: { defaulted: true },
           upstreams: [],
           connectCalls: 0,
+          resets: 0,
+          entryCount: 0,
         });
         return {
           instanceId,
@@ -69,6 +78,18 @@ export class FakeHost {
       pause: (req) => {
         this.#instance(req.instanceId).state = "paused";
         return {};
+      },
+      reset: (req) => {
+        this.#instance(req.instanceId).resets++;
+        return {};
+      },
+      getStatus: (req) => {
+        const instance = this.#instance(req.instanceId);
+        return {
+          state: instance.state === "running" ? RunState.RUNNING : RunState.PAUSED,
+          upstreams: instance.upstreams,
+          entryCount: instance.entryCount,
+        };
       },
       configure: (req) => {
         const instance = this.#instance(req.instanceId);

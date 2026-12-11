@@ -3,4 +3,13 @@
 export { Registry } from "./registry/registry.ts";
 export { Factory } from "./factory/factory.ts";
 export { Instance, type Configuration } from "./instance/instance.ts";
-export type { Bounds, FactoryDescription, JsonSchema, KeyKind, PortSpec } from "./types.ts";
+export type {
+  Bounds,
+  FactoryDescription,
+  InstanceStatus,
+  JsonSchema,
+  KeyKind,
+  PortSpec,
+  RunState,
+  UpstreamStatus,
+} from "./types.ts";
