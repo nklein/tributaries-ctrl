@@ -171,6 +171,26 @@ await registry.stop()
 
 Ctrl-C in terminal 2 unregisters its factories and exits its instances.
 
+## Earlier results and forgotten awaits
+
+`_1`, `_2`, and `_3` hold the values of the last three things you entered,
+newest first, like `*`, `**`, and `***` in Common Lisp. A value of `undefined`
+counts too, such as the value of `const x = …`, but a line that throws doesn't.
+Node's own `_` is the same as `_1`.
+
+If you forget an `await`, the REPL prints `Promise { <pending> }`, and the
+promise is in `_1`:
+
+```ts
+walk.configuration()
+// Promise { <pending> }
+await _1
+// { count: 3, churn: 0, step: 0.01, rate_hz: 30, seed: null }
+```
+
+If that call fails, the error is printed as `Uncaught (in promise) …` when it
+happens, and the session carries on. `_error` holds the most recent error.
+
 ## Troubleshooting
 
 - **The factory list stays empty.** Check that both sides use the same address. If
