@@ -116,3 +116,12 @@ Given a timeout in seconds (default 0), `getFactory` and `getFactories` wait unt
 every spec can be met, waking whenever registrations change or one of the
 registry's instances exits.
 
+`Registry.createInstances(specs, timeout)` finds factories and makes instances in
+one step, so that no free slot is lost between the two:
+
+- `Factory` counts creations still in flight against `maxInstances`.
+- A component's `RESOURCE_EXHAUSTED` means it's full, perhaps with instances made
+  elsewhere. That factory is skipped until a registration changes or an instance
+  exits.
+- It's all or nothing: on failure, it exits the instances it made.
+

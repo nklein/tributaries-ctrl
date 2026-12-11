@@ -3,6 +3,7 @@
 // gRPC server is tested in test/e2e/lib/registry/registry.test.ts.
 import { describe, expect, test } from "bun:test";
 import { KeyKind } from "@buf/nklein_tributaries-proto.bufbuild_es/tributaries/v1/port_pb.js";
+import { Code, ConnectError } from "@connectrpc/connect";
 import { toFactoryDescription } from "../../../../lib/rpc/convert.ts";
 import { FakeHost, inMemoryRegistry, type FakeFactoryInfo } from "../../../support/fake-factory.ts";
 
@@ -169,5 +170,160 @@ describe("getFactories with a timeout", () => {
   test("refuses a negative timeout", async () => {
     const { registry } = lateHost("camera");
     await expect(registry.getFactory("camera", -1)).rejects.toThrow(/0 or more/);
+  });
+});
+
+describe("Factory.createInstance", () => {
+  test("parallel calls can't take more slots than the factory has", async () => {
+    const host = new FakeHost("components:7000", [source("camera", 1)]);
+    const { registry } = inMemoryRegistry([host]);
+    host.createDelayMs = 30;
+    const factory = await registry.getFactory("camera");
+
+    const results = await Promise.allSettled([factory.createInstance(), factory.createInstance()]);
+    expect(results.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
+    expect(host.createCalls).toBe(1);
+    expect(host.live.size).toBe(1);
+  });
+
+  test("a failed call gives its slot back", async () => {
+    const host = new FakeHost("components:7000", [source("camera", 1)]);
+    const { registry } = inMemoryRegistry([host]);
+    const factory = await registry.getFactory("camera");
+
+    host.createFailure = new ConnectError("disk full", Code.Internal);
+    await expect(factory.createInstance()).rejects.toThrow(/disk full/);
+    expect(factory.hasCapacity).toBe(true);
+    host.createFailure = undefined;
+    expect((await factory.createInstance()).factoryName).toBe("camera");
+  });
+});
+
+describe("createInstances", () => {
+  test("makes one instance per spec, in order, including repeats", async () => {
+    const host = new FakeHost("components:7000", [source("a"), source("b")]);
+    const { registry } = inMemoryRegistry([host]);
+
+    const instances = await registry.createInstances(["a", "b", "a"]);
+    expect(instances.map((i) => i.factoryName)).toEqual(["a", "b", "a"]);
+    expect(new Set(instances.map((i) => i.id)).size).toBe(3);
+    expect(host.live.size).toBe(3);
+  });
+
+  test("spreads repeats over factories with room", async () => {
+    const first = new FakeHost("first:7000", [source("a", 1)]);
+    const second = new FakeHost("second:7000", [source("a", 1)]);
+    const { registry } = inMemoryRegistry([first, second]);
+
+    await registry.createInstances(["a", "a"]);
+    expect([first.live.size, second.live.size]).toEqual([1, 1]);
+  });
+
+  test("createInstance makes one", async () => {
+    const host = new FakeHost("components:7000", [source("a")]);
+    const { registry } = inMemoryRegistry([host]);
+    expect((await registry.createInstance("a")).factoryName).toBe("a");
+  });
+
+  test("all or nothing: without room for every one, makes none", async () => {
+    const host = new FakeHost("components:7000", [source("a", 1)]);
+    const { registry } = inMemoryRegistry([host]);
+
+    await expect(registry.createInstances(["a", "a"])).rejects.toThrow(/maximum of 1/);
+    expect(host.createCalls).toBe(0);
+  });
+
+  test("all or nothing: exits the ones it made when another fails", async () => {
+    const good = new FakeHost("good:7000", [source("a")]);
+    const bad = new FakeHost("bad:7000", [source("b")]);
+    const { registry } = inMemoryRegistry([good, bad]);
+    bad.createFailure = new ConnectError("out of memory", Code.Internal);
+
+    await expect(registry.createInstances(["a", "b", "a"])).rejects.toThrow(/out of memory/);
+    expect(good.createCalls).toBe(2);
+    expect(good.live.size).toBe(0);
+    expect((await registry.getFactory("a")).instances).toEqual([]);
+  });
+
+  test("when a component says it's full, tries another factory with that name", async () => {
+    const busy = new FakeHost("busy:7000", [source("a", 1)]);
+    const idle = new FakeHost("idle:7000", [source("a", 1)]);
+    const { registry } = inMemoryRegistry([busy, idle]);
+    busy.occupy("a"); // an instance the registry didn't make
+
+    // Both look empty to the registry, so it asks busy first: ties go to the earliest registered.
+    const [instance] = await registry.createInstances(["a"]);
+    expect(busy.createCalls).toBe(1);
+    expect(instance!.controlEndpoint).toBe("idle:7000");
+  });
+
+  test("a component that says it's full is reported", async () => {
+    const host = new FakeHost("components:7000", [source("a", 1)]);
+    const { registry } = inMemoryRegistry([host]);
+    host.occupy("a");
+
+    await expect(registry.createInstance("a")).rejects.toThrow(
+      'Factory "a" at components:7000 is full: a already has its maximum of 1 instances',
+    );
+  });
+
+  test("while waiting, doesn't keep asking a component that said it's full", async () => {
+    const host = new FakeHost("components:7000", [source("a", 1)]);
+    const { registry } = inMemoryRegistry([host]);
+    host.occupy("a");
+
+    await expect(registry.createInstance("a", 0.2)).rejects.toThrow(/^After 0.2 s: Factory "a" .* is full/);
+    expect(host.createCalls).toBe(1);
+  });
+
+  test("with a timeout, waits for room", async () => {
+    const host = new FakeHost("components:7000", [source("a", 1)]);
+    const { registry } = inMemoryRegistry([host]);
+    const first = await registry.createInstance("a");
+
+    setTimeout(() => first.exit(), 50);
+    const second = await registry.createInstance("a", 30);
+    expect(host.live.has(second.id)).toBe(true);
+    expect(host.live.has(first.id)).toBe(false);
+  });
+
+  test("parallel calls with a timeout take turns", async () => {
+    const host = new FakeHost("components:7000", [source("a", 1)]);
+    const { registry } = inMemoryRegistry([host]);
+    host.createDelayMs = 20;
+
+    const both = [registry.createInstance("a", 30), registry.createInstance("a", 30)];
+    const winner = await Promise.race(both);
+    expect(host.live.size).toBe(1);
+    await winner.exit();
+    const all = await Promise.all(both);
+    expect(all.filter((i) => !i.exited)).toHaveLength(1);
+    expect(host.live.size).toBe(1);
+  });
+
+  test("with a timeout, waits for a factory to register", async () => {
+    const host = new FakeHost("late:7000", [source("a"), source("b")]);
+    const { registry, registrations } = inMemoryRegistry([host]);
+    const [, b] = registrations.list();
+    registrations.remove(b!.id);
+
+    let callsBeforeB = -1;
+    setTimeout(() => {
+      callsBeforeB = host.createCalls;
+      registrations.add(toFactoryDescription(host.infos[1]!), host.endpoint);
+    }, 50);
+    const instances = await registry.createInstances(["a", "b"], 30);
+    expect(callsBeforeB).toBe(0); // no "a" was made while waiting for "b"
+    expect(instances.map((i) => i.factoryName)).toEqual(["a", "b"]);
+  });
+
+  test("with a timeout, makes nothing if a factory never registers", async () => {
+    const host = new FakeHost("late:7000", [source("a"), source("b")]);
+    const { registry, registrations } = inMemoryRegistry([host]);
+    const [, b] = registrations.list();
+    registrations.remove(b!.id);
+
+    await expect(registry.createInstances(["a", "b"], 0.1)).rejects.toThrow(/^After 0.1 s: No factory "b"/);
+    expect(host.createCalls).toBe(0);
   });
 });

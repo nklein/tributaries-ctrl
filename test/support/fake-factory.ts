@@ -41,6 +41,12 @@ export class FakeHost {
   readonly infos: FactoryInfo[];
   /** Live instances by ID. */
   readonly live = new Map<string, FakeInstance>();
+  /** How long CreateInstance takes to answer; tests may set it. */
+  createDelayMs = 0;
+  /** If set, CreateInstance fails with this; tests may set it. */
+  createFailure: ConnectError | undefined;
+  /** How many CreateInstance calls have arrived. */
+  createCalls = 0;
   #next = 0;
 
   constructor(endpoint: string, infos: FakeFactoryInfo[]) {
@@ -48,21 +54,40 @@ export class FakeHost {
     this.infos = infos.map((info) => create(FactoryInfoSchema, info));
   }
 
+  /**
+   * Make an instance the registry doesn't know about, as another control
+   * plane might, so it takes one of the factory's slots. Returns its ID.
+   */
+  occupy(factoryName: string): string {
+    const instanceId = `${factoryName}-${++this.#next}`;
+    this.live.set(instanceId, {
+      factoryName,
+      state: "paused",
+      configuration: { defaulted: true },
+      upstreams: [],
+      connectCalls: 0,
+      resets: 0,
+      entryCount: 0,
+    });
+    return instanceId;
+  }
+
   readonly routes = (router: ConnectRouter): void => {
     router.service(FactoryService, {
       describe: (req) => ({ info: this.#find(req.factoryName) }),
-      createInstance: (req) => {
+      createInstance: async (req) => {
         const info = this.#find(req.factoryName);
-        const instanceId = `${req.factoryName}-${++this.#next}`;
-        this.live.set(instanceId, {
-          factoryName: req.factoryName,
-          state: "paused",
-          configuration: { defaulted: true },
-          upstreams: [],
-          connectCalls: 0,
-          resets: 0,
-          entryCount: 0,
-        });
+        this.createCalls++;
+        if (this.createDelayMs > 0) await Bun.sleep(this.createDelayMs);
+        if (this.createFailure) throw this.createFailure;
+        const live = [...this.live.values()].filter((i) => i.factoryName === req.factoryName).length;
+        if (info.maxInstances !== undefined && live >= info.maxInstances) {
+          throw new ConnectError(
+            `${req.factoryName} already has its maximum of ${info.maxInstances} instances`,
+            Code.ResourceExhausted,
+          );
+        }
+        const instanceId = this.occupy(req.factoryName);
         return {
           instanceId,
           controlEndpoint: this.endpoint,

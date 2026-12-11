@@ -1,4 +1,6 @@
 import { Factory } from "../factory/factory.ts";
+import type { Instance } from "../instance/instance.ts";
+import { componentMessage, isResourceExhausted } from "../rpc/errors.ts";
 import { RpcConnectionCache } from "../rpc/connection-cache.ts";
 import { GrpcServer } from "../rpc/server.ts";
 import { FactoryRegistrations, registryRoutes } from "./service.ts";
@@ -27,6 +29,11 @@ export class Registry {
   readonly #factories = new Map<string, Factory>();
   /** Lookups waiting for a factory; told when registrations change or an instance exits. */
   readonly #waiting = new Set<() => void>();
+  /**
+   * Counts registration changes and instance exits: the changes that can
+   * give a component that refused for being full room for another instance.
+   */
+  #roomChanges = 0;
 
   /**
    * @param address Where to listen: "host:port", ":port", or a port number.
@@ -38,7 +45,10 @@ export class Registry {
     this.#registrations = internals.registrations ?? new FactoryRegistrations();
     this.#rpc = internals.rpc ?? new RpcConnectionCache();
     this.#server = new GrpcServer(address, registryRoutes(this.#registrations));
-    this.#registrations.onChange(() => this.#wakeWaiting());
+    this.#registrations.onChange(() => {
+      this.#roomChanges++;
+      this.#wakeWaiting();
+    });
   }
 
   /** True between a successful `start()` and the next `stop()`. */
@@ -99,24 +109,93 @@ export class Registry {
    *   returns as soon as they can. 0, the default, doesn't wait.
    */
   async getFactories(specs: string[], timeoutSeconds = 0): Promise<Factory[]> {
-    if (!(timeoutSeconds >= 0)) {
-      throw new Error(`timeoutSeconds must be 0 or more, not ${timeoutSeconds}`);
-    }
-    const deadline = Date.now() + timeoutSeconds * 1000;
+    const deadline = deadlineFor(timeoutSeconds);
     for (;;) {
       const found = this.#findFactories(specs);
       if (!(found instanceof Error)) return found;
       const remaining = deadline - Date.now();
-      if (remaining <= 0) {
-        if (timeoutSeconds === 0) throw found;
-        let message = `After ${timeoutSeconds} s: ${found.message}`;
-        if (!this.isRunning) {
-          message += `${message.endsWith(".") ? "" : "."} The registry isn't running, so no factory can register.`;
-        }
-        throw new Error(message);
-      }
+      if (remaining <= 0) throw this.#gaveUp(found, timeoutSeconds);
       await this.#nextChange(remaining);
     }
+  }
+
+  /**
+   * Make an instance from a factory named by `spec` (see `getFactory`).
+   * Same as `createInstances([spec], timeoutSeconds)`.
+   */
+  async createInstance(spec: string, timeoutSeconds = 0): Promise<Instance> {
+    const [instance] = await this.createInstances([spec], timeoutSeconds);
+    return instance!;
+  }
+
+  /**
+   * Make one instance for each spec, in the same order. A name listed twice
+   * makes two instances, from the same factory or from two with that name.
+   *
+   * If a component refuses because it's already full (it may be running
+   * instances this registry didn't make), another factory with that name is
+   * tried, or, with a timeout, it waits for room.
+   *
+   * All or nothing: if any instance can't be made, the ones already made are
+   * exited before it throws.
+   *
+   * @param timeoutSeconds How long to wait for factories with room to make
+   *   them all. 0, the default, doesn't wait.
+   */
+  async createInstances(specs: string[], timeoutSeconds = 0): Promise<Instance[]> {
+    const deadline = deadlineFor(timeoutSeconds);
+    const made: (Instance | undefined)[] = specs.map(() => undefined);
+    // Factories whose components said they were full, with what they said.
+    // Forgotten once something happens that could make room.
+    const refused = new Map<Factory, string>();
+    let refusedAsOf = this.#roomChanges;
+
+    try {
+      for (;;) {
+        const todo = specs.flatMap((_, i) => (made[i] ? [] : [i]));
+        if (todo.length === 0) return made as Instance[];
+
+        if (refusedAsOf !== this.#roomChanges) {
+          refused.clear();
+          refusedAsOf = this.#roomChanges;
+        }
+        const found = this.#findFactories(
+          todo.map((i) => specs[i]!),
+          refused,
+        );
+        if (found instanceof Error) {
+          const remaining = deadline - Date.now();
+          if (remaining <= 0) throw this.#gaveUp(found, timeoutSeconds);
+          await this.#nextChange(remaining);
+          continue;
+        }
+
+        // Make them in parallel. Each factory counts its own pending creations,
+        // so the slots #findFactories chose stay ours until the replies come.
+        const results = await Promise.allSettled(found.map((f) => f.createInstance()));
+        let failure: unknown;
+        results.forEach((result, k) => {
+          if (result.status === "fulfilled") made[todo[k]!] = result.value;
+          else if (isResourceExhausted(result.reason)) refused.set(found[k]!, componentMessage(result.reason));
+          else failure ??= result.reason;
+        });
+        if (failure !== undefined) throw failure;
+        // Go round again for any that were refused.
+      }
+    } catch (e) {
+      await Promise.allSettled(made.map((instance) => instance?.exit()));
+      throw e;
+    }
+  }
+
+  /** The error to throw when a lookup can't be met in time. */
+  #gaveUp(error: Error, timeoutSeconds: number): Error {
+    if (timeoutSeconds === 0) return error;
+    let message = `After ${timeoutSeconds} s: ${error.message}`;
+    if (!this.isRunning) {
+      message += `${message.endsWith(".") ? "" : "."} The registry isn't running, so no factory can register.`;
+    }
+    return new Error(message);
   }
 
   /** Resolve after the next change that could help a waiting lookup, or after `ms`. */
@@ -137,11 +216,15 @@ export class Registry {
     for (const wake of [...this.#waiting]) wake();
   }
 
-  /** The factories for `specs`, or the error explaining the first that can't be met. */
-  #findFactories(specs: string[]): Factory[] | Error {
+  /**
+   * The factories for `specs`, or the error explaining the first that can't
+   * be met. Factories in `refused` are skipped.
+   */
+  #findFactories(specs: string[], refused: Map<Factory, string> = new Map()): Factory[] | Error {
     const planned = new Map<Factory, number>();
-    const load = (f: Factory) => f.instances.length + (planned.get(f) ?? 0);
-    const available = (f: Factory) => f.info.maxInstances === undefined || load(f) < f.info.maxInstances;
+    const load = (f: Factory) => f.load + (planned.get(f) ?? 0);
+    const available = (f: Factory) =>
+      !refused.has(f) && (f.info.maxInstances === undefined || load(f) < f.info.maxInstances);
 
     const found: Factory[] = [];
     for (const spec of specs) {
@@ -158,6 +241,10 @@ export class Registry {
       }
 
       const candidates = matches.filter(available);
+      const refusal = matches.find((f) => refused.has(f));
+      if (candidates.length === 0 && refusal) {
+        return new Error(`Factory "${name}" at ${refusal.endpoint} is full: ${refused.get(refusal)}`);
+      }
       if (candidates.length === 0) {
         return new Error(
           matches.length === 1
@@ -192,12 +279,24 @@ export class Registry {
         this.#registrations.get(id)!,
         this.#rpc,
         () => this.#registrations.get(id) !== undefined,
-        () => this.#wakeWaiting(),
+        (cause) => {
+          // A failed creation frees a slot only in our count, not in the component.
+          if (cause === "exit") this.#roomChanges++;
+          this.#wakeWaiting();
+        },
       );
       this.#factories.set(id, factory);
     }
     return factory;
   }
+}
+
+/** When a wait of `timeoutSeconds` from now ends. */
+function deadlineFor(timeoutSeconds: number): number {
+  if (!(timeoutSeconds >= 0)) {
+    throw new Error(`timeoutSeconds must be 0 or more, not ${timeoutSeconds}`);
+  }
+  return Date.now() + timeoutSeconds * 1000;
 }
 
 function parseSpec(spec: string): { name: string; endpoint?: string } {

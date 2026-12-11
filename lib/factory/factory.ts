@@ -17,15 +17,17 @@ export class Factory {
   readonly #registration: FactoryRegistration;
   readonly #rpc: RpcConnectionCache;
   readonly #isRegistered: () => boolean;
-  readonly #onInstanceExit: () => void;
+  readonly #onCapacityChange: (cause: "exit" | "failed-create") => void;
   readonly #instances = new Set<Instance>();
+  /** createInstance() calls still waiting for the component to answer. */
+  #creating = 0;
 
   /** @internal Use Registry.getFactory() or Registry.getFactories(). */
   constructor(
     registration: FactoryRegistration,
     rpc: RpcConnectionCache,
     isRegistered: () => boolean,
-    onInstanceExit: () => void = () => {},
+    onCapacityChange: (cause: "exit" | "failed-create") => void = () => {},
   ) {
     this.id = registration.id;
     this.name = registration.info.name;
@@ -35,7 +37,7 @@ export class Factory {
     this.#registration = registration;
     this.#rpc = rpc;
     this.#isRegistered = isRegistered;
-    this.#onInstanceExit = onInstanceExit;
+    this.#onCapacityChange = onCapacityChange;
   }
 
   /** Instances made through this object that haven't exited. */
@@ -43,9 +45,17 @@ export class Factory {
     return [...this.#instances];
   }
 
+  /**
+   * @internal Instances that count against `maxInstances`: those made through
+   * this object that haven't exited, plus those still being made.
+   */
+  get load(): number {
+    return this.#instances.size + this.#creating;
+  }
+
   /** True if this factory may make another instance. */
   get hasCapacity(): boolean {
-    return this.info.maxInstances === undefined || this.#instances.size < this.info.maxInstances;
+    return this.info.maxInstances === undefined || this.load < this.info.maxInstances;
   }
 
   /** Ask the factory to make a new instance. */
@@ -59,9 +69,19 @@ export class Factory {
       );
     }
 
-    const response = await this.#rpc
-      .factory(this.endpoint)
-      .createInstance({ factoryName: this.name }, { timeoutMs: CALL_TIMEOUT_MS });
+    // Hold the slot while waiting, so parallel calls can't all pass the check above.
+    this.#creating++;
+    let response;
+    try {
+      response = await this.#rpc
+        .factory(this.endpoint)
+        .createInstance({ factoryName: this.name }, { timeoutMs: CALL_TIMEOUT_MS });
+    } catch (e) {
+      this.#creating--;
+      this.#onCapacityChange("failed-create");
+      throw e;
+    }
+    this.#creating--;
 
     const instance: Instance = new Instance({
       id: response.instanceId,
@@ -72,7 +92,7 @@ export class Factory {
       rpc: this.#rpc,
       onExit: () => {
         this.#instances.delete(instance);
-        this.#onInstanceExit();
+        this.#onCapacityChange("exit");
       },
     });
     this.#instances.add(instance);

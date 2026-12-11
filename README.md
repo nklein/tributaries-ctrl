@@ -12,9 +12,7 @@ interactive TypeScript session; a web interface will use the same library later.
 ```ts
 const registry = new Registry("localhost:5700")
 await registry.start()
-const [walkF, logF] = await registry.getFactories(["random-walk", "log/single/2"])
-const walk = await walkF.createInstance()
-const log = await logF.createInstance()
+const [walk, log] = await registry.createInstances(["random-walk", "log/single/2"], 30)
 await log.connect(walk)
 await Promise.all([ log.start(), walk.start() ])
 ```

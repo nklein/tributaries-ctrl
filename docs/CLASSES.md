@@ -3,8 +3,8 @@
 Everything here is exported from `lib/index.ts`. In the interactive session
 (`bun run repl`), `Registry`, `Factory`, and `Instance` are already loaded.
 
-You only construct a `Registry` yourself. You get `Factory` objects from the
-registry, and `Instance` objects from a factory.
+You only construct a `Registry` yourself. You get `Factory` and `Instance`
+objects from the registry, or `Instance` objects from a factory.
 
 All methods that talk to a component return promises. Those calls give up after
 10 seconds rather than hang.
@@ -84,6 +84,32 @@ it waits until it can find factories for every spec.
 const [a, b] = await registry.getFactories(["random-walk", "log/single/2@localhost:6001"])
 ```
 
+### `await registry.createInstances(specs, timeoutSeconds = 0)`
+
+Make one instance for each spec, returned in the same order. Specs are the same
+as for `getFactory`. A name listed twice makes two instances:
+
+```ts
+const [walk, log, walk2] = await registry.createInstances(["random-walk", "log/single/2", "random-walk"], 30)
+```
+
+Prefer this to `getFactories` followed by `createInstance` on each factory. A
+factory's free slot isn't held between finding the factory and making the
+instance, so something else can take it in between. This method finds the
+factories and makes the instances in one step. It also handles a component that
+refuses because it's already full, for example with instances the registry
+didn't make: it tries another factory with that name, or waits for room.
+
+With a timeout, it waits until it can make them all, just as `getFactories`
+does.
+
+It's all or nothing. If any instance can't be made, it exits the ones it already
+made, then throws.
+
+### `await registry.createInstance(spec, timeoutSeconds = 0)`
+
+`createInstances([spec], timeoutSeconds)` for a single instance.
+
 ## Factory
 
 A registered factory. Get one from `registry.factories`, `getFactory`, or
@@ -106,7 +132,9 @@ The instance count only includes instances made through this control plane.
 ### `await factory.createInstance()`
 
 Make a new instance. It starts paused. Throws if the factory is no longer
-registered or already has its maximum number of instances.
+registered or already has its maximum number of instances. Instances still being
+made count toward that maximum, so parallel calls can't make too many. To have
+the registry pick the factory, use `registry.createInstance()`.
 
 ## Instance
 

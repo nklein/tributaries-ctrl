@@ -49,10 +49,7 @@ rw.info.configurationSchema   // the settings it accepts, with defaults and desc
 ## A pipeline: walkers, their distances, and a log
 
 ```ts
-const [walkF, distF, logF] = await registry.getFactories(["random-walk", "distances/single/2", "log/symmetric/1"], 30)
-const walk = await walkF.createInstance()
-const dist = await distF.createInstance()
-const log = await logF.createInstance()
+const [walk, dist, log] = await registry.createInstances(["random-walk", "distances/single/2", "log/symmetric/1"], 30)
 
 await walk.configure({ count: 3 })
 await dist.connect(walk)
@@ -60,8 +57,8 @@ await log.connect(dist)
 await Promise.all([log, dist, walk].map((i) => i.start()))
 ```
 
-The `30` lets `getFactories` wait up to 30 seconds for the factories to register,
-in case terminal 2 isn't running yet.
+The `30` lets `createInstances` wait up to 30 seconds for the factories to
+register, in case terminal 2 isn't running yet.
 
 The log appears in **terminal 2**, about once a second, one entry per pair of
 walkers:
@@ -133,7 +130,7 @@ await log.connect(walk)
 **Rewire while running.** Add a clipping step between the walk and the distances:
 
 ```ts
-const clip = await (await registry.getFactory("rect-clip")).createInstance()
+const clip = await registry.createInstance("rect-clip")
 await clip.configure({ x_min: 0, x_max: 0.5, y_min: 0, y_max: 1 })   // the left half only
 await clip.connect(walk)
 await clip.start()
@@ -144,7 +141,7 @@ dist.upstreams               // [ clip ]
 **Log positions directly.** One factory exists per port type:
 
 ```ts
-const posLog = await (await registry.getFactory("log/single/2")).createInstance()
+const posLog = await registry.createInstance("log/single/2")
 await posLog.configure({ label: "positions" })
 await posLog.connect(walk)
 await posLog.start()
