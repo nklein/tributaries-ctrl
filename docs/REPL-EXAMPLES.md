@@ -49,7 +49,7 @@ rw.info.configurationSchema   // the settings it accepts, with defaults and desc
 ## A pipeline: walkers, their distances, and a log
 
 ```ts
-const [walkF, distF, logF] = await registry.getFactories(["random-walk", "distances/single/2", "log/symmetric/1"])
+const [walkF, distF, logF] = await registry.getFactories(["random-walk", "distances/single/2", "log/symmetric/1"], 30)
 const walk = await walkF.createInstance()
 const dist = await distF.createInstance()
 const log = await logF.createInstance()
@@ -59,6 +59,9 @@ await dist.connect(walk)
 await log.connect(dist)
 await Promise.all([log, dist, walk].map((i) => i.start()))
 ```
+
+The `30` lets `getFactories` wait up to 30 seconds for the factories to register,
+in case terminal 2 isn't running yet.
 
 The log appears in **terminal 2**, about once a second, one entry per pair of
 walkers:

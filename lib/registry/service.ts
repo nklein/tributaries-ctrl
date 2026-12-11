@@ -32,6 +32,17 @@ export interface FactoryRegistration {
  */
 export class FactoryRegistrations {
   readonly #byId = new Map<string, FactoryRegistration>();
+  readonly #listeners = new Set<() => void>();
+
+  /** Call `listener` after every add, remove, or clear. Returns a function that stops it. */
+  onChange(listener: () => void): () => void {
+    this.#listeners.add(listener);
+    return () => this.#listeners.delete(listener);
+  }
+
+  #changed(): void {
+    for (const listener of this.#listeners) listener();
+  }
 
   /** Every registration, oldest first. */
   list(): FactoryRegistration[] {
@@ -64,16 +75,20 @@ export class FactoryRegistrations {
       ...(outputPort && { outputPort }),
     };
     this.#byId.set(registration.id, registration);
+    this.#changed();
     return registration;
   }
 
   /** Remove a registration. Returns false if the ID was unknown. */
   remove(id: string): boolean {
-    return this.#byId.delete(id);
+    const removed = this.#byId.delete(id);
+    if (removed) this.#changed();
+    return removed;
   }
 
   clear(): void {
     this.#byId.clear();
+    this.#changed();
   }
 }
 

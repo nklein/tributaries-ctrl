@@ -111,3 +111,8 @@ returns any registered factory with that name that still has room under its
 `maxInstances`, preferring the least loaded one. It's an error only when no
 factory matches or every match is full. The registry counts only the instances
 it created and that haven't exited.
+
+Given a timeout in seconds (default 0), `getFactory` and `getFactories` wait until
+every spec can be met, waking whenever registrations change or one of the
+registry's instances exits.
+

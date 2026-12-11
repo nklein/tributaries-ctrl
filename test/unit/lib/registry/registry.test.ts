@@ -3,6 +3,7 @@
 // gRPC server is tested in test/e2e/lib/registry/registry.test.ts.
 import { describe, expect, test } from "bun:test";
 import { KeyKind } from "@buf/nklein_tributaries-proto.bufbuild_es/tributaries/v1/port_pb.js";
+import { toFactoryDescription } from "../../../../lib/rpc/convert.ts";
 import { FakeHost, inMemoryRegistry, type FakeFactoryInfo } from "../../../support/fake-factory.ts";
 
 const source = (name: string, maxInstances?: number): FakeFactoryInfo => ({
@@ -98,5 +99,75 @@ describe("getFactories", () => {
     expect(registry.factories).toHaveLength(1);
     expect(registry.factories[0]!.id).not.toBe(old.id);
     await expect(old.createInstance()).rejects.toThrow(/no longer registered/);
+  });
+});
+
+describe("getFactories with a timeout", () => {
+  // A host the registry can reach whose factory hasn't registered yet.
+  function lateHost(name: string) {
+    const host = new FakeHost("late:7000", [source(name)]);
+    const setup = inMemoryRegistry([host]);
+    setup.registrations.clear();
+    const register = () => setup.registrations.add(toFactoryDescription(host.infos[0]!), host.endpoint);
+    return { ...setup, register };
+  }
+
+  test("by default, fails at once when the factory isn't there", async () => {
+    const { registry } = lateHost("camera");
+    const started = Date.now();
+    await expect(registry.getFactory("camera")).rejects.toThrow(/^No factory "camera" is registered/);
+    expect(Date.now() - started).toBeLessThan(50);
+  });
+
+  test("returns at once when the factory is already there", async () => {
+    const host = new FakeHost("components:7000", [source("camera")]);
+    const { registry } = inMemoryRegistry([host]);
+    const started = Date.now();
+    expect((await registry.getFactory("camera", 30)).name).toBe("camera");
+    expect(Date.now() - started).toBeLessThan(50);
+  });
+
+  test("returns as soon as the factory registers", async () => {
+    const { registry, register } = lateHost("camera");
+    const started = Date.now();
+    setTimeout(register, 50);
+    const [camera] = await registry.getFactories(["camera"], 30);
+    expect(camera!.name).toBe("camera");
+    expect(Date.now() - started).toBeLessThan(1000);
+  });
+
+  test("waits for every spec, not just the first", async () => {
+    const host = new FakeHost("components:7000", [source("camera")]);
+    const { registry, registrations } = inMemoryRegistry([host]);
+    const later = new FakeHost("components:7000", [source("lens")]);
+    setTimeout(() => registrations.add(toFactoryDescription(later.infos[0]!), later.endpoint), 50);
+    const names = (await registry.getFactories(["camera", "lens"], 30)).map((f) => f.name);
+    expect(names).toEqual(["camera", "lens"]);
+  });
+
+  test("waits for a full factory to have room", async () => {
+    const host = new FakeHost("components:7000", [source("camera", 1)]);
+    const { registry } = inMemoryRegistry([host]);
+    const instance = await (await registry.getFactory("camera")).createInstance();
+
+    setTimeout(() => instance.exit(), 50);
+    const factory = await registry.getFactory("camera", 30);
+    expect(factory.hasCapacity).toBe(true);
+  });
+
+  test("gives up after the timeout, saying how long it waited", async () => {
+    const { registry } = lateHost("camera");
+    const started = Date.now();
+    const error = await registry.getFactory("camera", 0.1).catch((e: Error) => e);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(95);
+    expect((error as Error).message).toBe(
+      'After 0.1 s: No factory "camera" is registered. No factories are registered.' +
+        " The registry isn't running, so no factory can register.",
+    );
+  });
+
+  test("refuses a negative timeout", async () => {
+    const { registry } = lateHost("camera");
+    await expect(registry.getFactory("camera", -1)).rejects.toThrow(/0 or more/);
   });
 });

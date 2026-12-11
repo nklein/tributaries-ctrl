@@ -17,10 +17,16 @@ export class Factory {
   readonly #registration: FactoryRegistration;
   readonly #rpc: RpcConnectionCache;
   readonly #isRegistered: () => boolean;
+  readonly #onInstanceExit: () => void;
   readonly #instances = new Set<Instance>();
 
   /** @internal Use Registry.getFactory() or Registry.getFactories(). */
-  constructor(registration: FactoryRegistration, rpc: RpcConnectionCache, isRegistered: () => boolean) {
+  constructor(
+    registration: FactoryRegistration,
+    rpc: RpcConnectionCache,
+    isRegistered: () => boolean,
+    onInstanceExit: () => void = () => {},
+  ) {
     this.id = registration.id;
     this.name = registration.info.name;
     this.endpoint = registration.endpoint;
@@ -29,6 +35,7 @@ export class Factory {
     this.#registration = registration;
     this.#rpc = rpc;
     this.#isRegistered = isRegistered;
+    this.#onInstanceExit = onInstanceExit;
   }
 
   /** Instances made through this object that haven't exited. */
@@ -63,7 +70,10 @@ export class Factory {
       info: this.info,
       ...(this.#registration.outputPort && { outputPort: this.#registration.outputPort }),
       rpc: this.#rpc,
-      onExit: () => this.#instances.delete(instance),
+      onExit: () => {
+        this.#instances.delete(instance);
+        this.#onInstanceExit();
+      },
     });
     this.#instances.add(instance);
     return instance;

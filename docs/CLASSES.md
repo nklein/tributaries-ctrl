@@ -51,7 +51,7 @@ Stop listening and close the connections to components. `Factory` and `Instance`
 objects keep working afterward and reconnect when used. Does nothing if not
 running.
 
-### `await registry.getFactory(spec)`
+### `await registry.getFactory(spec, timeoutSeconds = 0)`
 
 Find a factory that can make another instance. `spec` is either:
 
@@ -60,14 +60,25 @@ Find a factory that can make another instance. `spec` is either:
   instances; or
 - `"name@host:port"`: the factory with that name at that endpoint.
 
-Throws if no registered factory matches, listing the names that are registered,
-or if every match is already at its maximum.
+If there's no such factory yet, it waits up to `timeoutSeconds` for one, and
+returns as soon as there is. It counts both a matching factory registering and an
+instance of a full one exiting, since either gives it a factory with room. The
+default, 0, doesn't wait.
 
-### `await registry.getFactories(specs)`
+Throws, once the time is up, if no registered factory matches, listing the names
+that are registered, or if every match is already at its maximum. After a wait,
+the message starts with how long it waited, such as `After 30 s: …`.
+
+```ts
+const walkF = await registry.getFactory("random-walk", 30)   // wait up to 30 s for it to register
+```
+
+### `await registry.getFactories(specs, timeoutSeconds = 0)`
 
 `getFactory` for each spec in a list, returning the factories in the same order.
 When a name appears more than once, each one counts as another instance to be
-made, so they're spread over factories with room for all of them.
+made, so they're spread over factories with room for all of them. With a timeout,
+it waits until it can find factories for every spec.
 
 ```ts
 const [a, b] = await registry.getFactories(["random-walk", "log/single/2@localhost:6001"])
