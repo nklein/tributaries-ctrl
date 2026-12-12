@@ -26,6 +26,8 @@ messages or transports.
 - [docs/REPL-EXAMPLES.md](docs/REPL-EXAMPLES.md): a walk-through in the
   interactive session, using the components from
   [tributaries-base-components](https://github.com/nklein/tributaries-base-components).
+- [examples/](examples/README.md): complete demos, one per file, to paste into a
+  fresh session.
 
 ## Running
 
