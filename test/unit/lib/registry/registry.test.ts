@@ -328,6 +328,58 @@ describe("createInstances", () => {
   });
 });
 
+describe("when a factory unregisters", () => {
+  test("its instances are gone, and calling them says why", async () => {
+    const host = new FakeHost("components:7000", [source("a"), source("b")]);
+    const { registry, registrations } = inMemoryRegistry([host]);
+    const [a, b] = await registry.createInstances(["a", "b"]);
+
+    registrations.remove(registry.factories.find((f) => f.name === "a")!.id);
+
+    expect(a!.exited).toBe(true);
+    expect(b!.exited).toBe(false);
+    await expect(a!.start()).rejects.toThrow(
+      `Instance ${a!.id} has exited: its factory, a at components:7000, is no longer registered`,
+    );
+    await a!.exit(); // does nothing
+  });
+
+  test("registry.exit() doesn't try to exit them", async () => {
+    const host = new FakeHost("components:7000", [source("a"), source("b")]);
+    const { registry, registrations } = inMemoryRegistry([host]);
+    const [a, b] = await registry.createInstances(["a", "b"]);
+    registrations.remove(registry.factories.find((f) => f.name === "a")!.id);
+
+    await registry.exit(); // no complaint about a
+    expect(b!.exited).toBe(true);
+    expect([...host.live.keys()]).toEqual([a!.id]); // never asked to exit
+  });
+
+  test("so do those of a factory that registered again", async () => {
+    const host = new FakeHost("components:7000", [source("a")]);
+    const { registry, registrations } = inMemoryRegistry([host]);
+    const old = await registry.createInstance("a");
+
+    registrations.add(registry.factories[0]!.info, host.endpoint, host.infos[0]!.output);
+
+    expect(old.exited).toBe(true);
+    const fresh = await registry.createInstance("a");
+    expect(fresh.exited).toBe(false);
+  });
+
+  test("an instance it was still making is refused", async () => {
+    const host = new FakeHost("components:7000", [source("a")]);
+    host.createDelayMs = 50;
+    const { registry, registrations } = inMemoryRegistry([host]);
+    const making = registry.createInstance("a").catch((e: Error) => e.message);
+    await Bun.sleep(10);
+
+    registrations.remove(registry.factories[0]!.id);
+
+    expect(await making).toBe('Factory "a" at components:7000 unregistered while making an instance');
+  });
+});
+
 describe("exit", () => {
   test("exits every instance the registry made and forgets its factories", async () => {
     const first = new FakeHost("first:7000", [source("a"), source("b")]);

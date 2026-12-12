@@ -77,8 +77,9 @@ Shut down for good. It:
 Lookups still waiting for a factory fail straight away. Instances made some
 other way are left alone. Does nothing if the registry has already exited.
 
-If some instances couldn't be told to exit, for example because their component
-process has gone away, it throws once it's done, listing them. The registry has
+Instances whose factory has unregistered are already gone, so it doesn't try
+them. If some instances couldn't be told to exit, for example because their
+component process crashed, it throws once it's done, listing them. The registry has
 exited either way.
 
 ### `await registry.getFactory(spec, timeoutSeconds = 0)`
@@ -179,9 +180,15 @@ A component instance. Get one from `factory.createInstance()`.
 | `controlEndpoint` | `string` | Where it takes control calls. |
 | `dataEndpoint` | `string \| undefined` | Where it serves its output; absent for sinks. |
 | `upstreams` | `Instance[]` | What it reads from, as last set by `connect()`. |
-| `exited` | `boolean` | True once `exit()` has succeeded. |
+| `exited` | `boolean` | True once `exit()` has succeeded, or its factory has unregistered. |
 
 After `exit()`, every other method throws.
+
+A factory unregisters only after exiting its instances, as on Ctrl-C, so when one
+unregisters, the registry treats its instances as exited too, without calling
+them. The same goes for a factory replaced by one that registered again at the
+same endpoint, which means its process restarted. Their methods then throw,
+saying the factory is no longer registered.
 
 ### `await instance.start()` and `await instance.pause()`
 

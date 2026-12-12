@@ -21,6 +21,8 @@ export class Factory {
   readonly #instances = new Set<Instance>();
   /** createInstance() calls still waiting for the component to answer. */
   #creating = 0;
+  /** Set once the registration is gone: why its instances are gone too. */
+  #forgotten?: string;
 
   /** @internal Use Registry.getFactory() or Registry.getFactories(). */
   constructor(
@@ -82,6 +84,10 @@ export class Factory {
       throw e;
     }
     this.#creating--;
+    if (this.#forgotten) {
+      // It unregistered while making this one, which it will exit as it goes.
+      throw new Error(`Factory "${this.name}" at ${this.endpoint} unregistered while making an instance`);
+    }
 
     const instance: Instance = new Instance({
       id: response.instanceId,
@@ -97,5 +103,17 @@ export class Factory {
     });
     this.#instances.add(instance);
     return instance;
+  }
+
+  /**
+   * @internal The registration is gone. Its instances are gone with it: a
+   * factory unregisters only after exiting them, and one that re-registers
+   * has restarted. Marks each one exited, without calling it.
+   */
+  forget(): void {
+    if (this.#forgotten) return;
+    this.#forgotten = `its factory, ${this.name} at ${this.endpoint}, is no longer registered`;
+    for (const instance of this.#instances) instance.markGone(this.#forgotten);
+    this.#instances.clear();
   }
 }

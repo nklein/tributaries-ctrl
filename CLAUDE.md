@@ -114,6 +114,12 @@ returns any registered factory with that name that still has room under its
 factory matches or every match is full. The registry counts only the instances
 it created and that haven't exited.
 
+When a factory unregisters, or registers again at the same endpoint, its
+instances are gone too: a factory unregisters only after exiting them, and one
+that registers again has restarted. The registry drops that `Factory`, which marks
+its instances exited without calling them (`Instance.markGone`), so their methods
+say why and `registry.exit()` doesn't try them.
+
 Given a timeout in seconds (default 0), `getFactory` and `getFactories` wait until
 every spec can be met, waking whenever registrations change or one of the
 registry's instances exits.

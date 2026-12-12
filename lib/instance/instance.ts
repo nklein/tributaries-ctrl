@@ -37,6 +37,8 @@ export class Instance {
   readonly #onExit: () => void;
   #upstreams: Instance[] = [];
   #exited = false;
+  /** Why the instance is gone, if not because `exit()` was called. */
+  #goneBecause?: string;
 
   constructor(init: InstanceInit) {
     this.id = init.id;
@@ -49,7 +51,7 @@ export class Instance {
     this.#onExit = init.onExit;
   }
 
-  /** True once `exit()` has succeeded. */
+  /** True once `exit()` has succeeded, or its factory has unregistered. */
   get exited(): boolean {
     return this.#exited;
   }
@@ -137,8 +139,22 @@ export class Instance {
     this.#onExit();
   }
 
+  /**
+   * @internal Mark the instance gone without calling it, because its
+   * component has gone: its factory unregistered, which a factory does only
+   * after exiting its instances, or was replaced by a restarted one.
+   */
+  markGone(reason: string): void {
+    if (this.#exited) return;
+    this.#exited = true;
+    this.#goneBecause = reason;
+    this.#upstreams = [];
+  }
+
   #control() {
-    if (this.#exited) throw new Error(`Instance ${this.id} has exited`);
+    if (this.#exited) {
+      throw new Error(`Instance ${this.id} has exited${this.#goneBecause ? `: ${this.#goneBecause}` : ""}`);
+    }
     return this.#rpc.instance(this.controlEndpoint);
   }
 

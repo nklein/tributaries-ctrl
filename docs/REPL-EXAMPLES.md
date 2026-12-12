@@ -335,6 +335,8 @@ await Promise.all([posLog, clip].map((i) => i.exit()))
 `registry.start()` resumes it.
 
 Ctrl-C in terminal 2 (or 3) unregisters its factories and exits its instances.
+The registry then counts those instances as exited too, so `registry.exit()`
+doesn't try them, and calling one says its factory is no longer registered.
 
 ## Earlier results and forgotten awaits
 

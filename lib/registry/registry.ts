@@ -50,6 +50,7 @@ export class Registry {
     this.#rpc = internals.rpc ?? new RpcConnectionCache();
     this.#server = new GrpcServer(address, registryRoutes(this.#registrations));
     this.#registrations.onChange(() => {
+      this.#forgetUnregistered();
       this.#roomChanges++;
       this.#wakeWaiting();
     });
@@ -135,8 +136,10 @@ export class Registry {
     const instances = [...this.#factories.values()].flatMap((f) => f.instances);
     const results = await Promise.allSettled(instances.map((i) => i.exit()));
     this.#rpc.close();
-    this.#registrations.clear(); // also wakes waiting lookups, which then fail
+    // Factories first, so that clearing the registrations doesn't mark the
+    // instances that wouldn't exit as gone.
     this.#factories.clear();
+    this.#registrations.clear(); // also wakes waiting lookups, which then fail
 
     const failed = results.flatMap((r, k) =>
       r.status === "rejected" ? [`${instances[k]!.id}: ${componentMessage(r.reason)}`] : [],
@@ -339,11 +342,20 @@ export class Registry {
     return Object.assign(new (class Registry {})(), shown);
   }
 
-  #factoryFor(id: string): Factory {
-    // Forget factories that have unregistered or been replaced.
-    for (const key of this.#factories.keys()) {
-      if (!this.#registrations.get(key)) this.#factories.delete(key);
+  /**
+   * Forget factories that have unregistered or been replaced, and their
+   * instances: those components have gone, so there's nothing to exit.
+   */
+  #forgetUnregistered(): void {
+    for (const [id, factory] of this.#factories) {
+      if (!this.#registrations.get(id)) {
+        factory.forget();
+        this.#factories.delete(id);
+      }
     }
+  }
+
+  #factoryFor(id: string): Factory {
     let factory = this.#factories.get(id);
     if (!factory) {
       factory = new Factory(
