@@ -2,8 +2,8 @@
 
 These use the components from
 [tributaries-base-components](https://github.com/nklein/tributaries-base-components):
-a random-walk source, a few adapters, a Kuramoto model, and a logging sink. The
-metronome, a sink you can see and hear, is in
+a random-walk source, a few adapters, a Kuramoto model, and a logging sink, plus
+`dots` and `plot`, which have windows. The metronome, a sink you can see and hear, is in
 [tributaries-metronome-av](https://github.com/nklein/tributaries-metronome-av). See
 [CLASSES.md](CLASSES.md) for everything used here.
 
@@ -303,6 +303,57 @@ await metro.configuration()
 Each walker always gets the same note, so a walker that comes back sounds the
 same. `metro.exit()` closes the window, and so does `registry.exit()`.
 
+## Watching and drawing: plot and dots
+
+`plot` draws positions as dots in a window, and `dots` is a window you draw dots in,
+which then stands in for the walkers. They run in a process of their own, so start
+it in another terminal:
+
+```sh
+cd tributaries-base-components
+uv run tributaries-gui --registry localhost:5700
+```
+
+**Watch the walkers.** Each instance opens its own window, titled with its ID:
+
+```ts
+const plot = await registry.createInstance("plot", 30)
+await plot.configure({ trail_s: 3 })   // 3 seconds of each walker's path behind it
+await plot.connect(walk)
+await plot.start()
+```
+
+Both windows use the unit square, the same as the walkers. The origin is at the top
+left, with y going down, and the window's longer side spans 0 to 1. Resizing never
+changes a dot's coordinates, only where it's drawn. Make the window narrower than
+it is tall, and walkers on the right go off the edge.
+
+The other settings are `radius_px` and `labels`. While the plot is paused, it holds
+still.
+
+**Draw your own.** In a `dots` window, click to add a dot, drag one to move it, and
+right-click or Control-click one to delete it. Dots are named `d1`, `d2`, and so
+on, and a name is never reused:
+
+```ts
+const dots = await registry.createInstance("dots")
+await dots.start()
+await plot.connect(dots)   // the plot follows your dots instead
+```
+
+**Let your dots drive everything.** Connect the distances to the dots instead of
+the walk. The weights, the Kuramoto model, and the metronome then follow your dots:
+drag two together, and hear them fall into step.
+
+```ts
+await dist.connect(dots)
+await dist.connect(walk)   // back to the walkers
+```
+
+`dots.reset()` deletes every dot. Pausing `dots` stops its frames: the plot holds
+still, but the Kuramoto model runs on with the last weights it got, so the
+metronome keeps going.
+
 ## Several component processes
 
 Start a second copy of the components in another terminal. It registers the same
@@ -334,7 +385,8 @@ await Promise.all([posLog, clip].map((i) => i.exit()))
 `registry.pause()` stops the registry listening without exiting anything, and
 `registry.start()` resumes it.
 
-Ctrl-C in terminal 2 (or 3) unregisters its factories and exits its instances.
+Ctrl-C in any component's terminal unregisters its factories and exits its
+instances, closing their windows.
 The registry then counts those instances as exited too, so `registry.exit()`
 doesn't try them, and calling one says its factory is no longer registered.
 
