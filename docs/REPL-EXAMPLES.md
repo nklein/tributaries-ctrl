@@ -2,7 +2,7 @@
 
 These use the components from
 [tributaries-base-components](https://github.com/nklein/tributaries-base-components):
-a random-walk source, a few adapters, and a logging sink. See
+a random-walk source, a few adapters, a Kuramoto model, and a logging sink. See
 [CLASSES.md](CLASSES.md) for everything used here.
 
 ## Setup
@@ -188,6 +188,57 @@ await weights.configure({ alpha: 0.01, epsilon: 0.05 })
 If the input is already squared, as from `distances` with `squared: true`, add
 `square: false`, and `d` is used as it is. For `asymmetric/1` input, use
 `inverse-square/asymmetric/1`.
+
+**Let the walkers fall into step.** `kuramoto` gives each walker an oscillator,
+running at a slightly different frequency for each one. The weights pull them
+toward each other's phase, and the nearer two walkers are, the harder they pull.
+Its output is `(θ, dθ/dt)` for each walker: θ is how far it has come in radians,
+and it keeps growing instead of wrapping at 2π. Connect it to the weights, and
+log what it says:
+
+```ts
+const [kura, phaseLog] = await registry.createInstances(["kuramoto/symmetric/1", "log/single/2"])
+await phaseLog.configure({ label: "phases" })
+await kura.connect(weights)
+await phaseLog.connect(kura)
+await Promise.all([kura, phaseLog].map((i) => i.start()))
+await kura.configuration()
+// { coupling: 0.1, normalize: true, frequency_hz: 1, frequency_spread_hz: 0.1, rate_hz: 60, seed: null }
+```
+
+At first each oscillator runs at its own rate, a little either side of 2π
+radians a second (`frequency_hz: 1`). Over the next few seconds the rates draw
+together:
+
+```
+phases seq=1 3 entries: w1=(1.227, 5.989) w2=(5.75, 6.757) w3=(5.564, 6.899)
+phases seq=122 3 entries: w1=(13.26, 6.467) w2=(19.37, 6.709) w3=(19.54, 6.47)
+phases seq=243 3 entries: w1=(26.34, 6.503) w2=(32.82, 6.641) w3=(32.62, 6.502)
+```
+
+Pull harder, and they lock to one rate:
+
+```ts
+await kura.configure({ coupling: 2 })
+// phases seq=790 3 entries: w1=(86.07, 6.549) w2=(92.44, 6.549) w3=(92.38, 6.549)
+```
+
+w1 looks far behind, but it's 6.37 behind w2, which is one whole cycle (2π ≈ 6.28)
+plus 0.09. Take θ modulo 2π, and the three are within a tenth of a radian of
+each other. Walkers that are far apart pull weakly, so they may never quite lock.
+
+Some things to try:
+
+- `coupling: 0` lets each oscillator run free at its own frequency.
+- `frequency_spread_hz: 0` gives every oscillator the same frequency, so even a
+  weak pull brings them into step.
+- With `seed` set, a walker gets the same frequency and starting phase every time
+  it appears. The seed takes effect at the next `kura.reset()`.
+- Pause the walk. The weights stop changing, and the oscillators keep running on
+  the last weights they got.
+
+For `asymmetric/1` weights, use `kuramoto/asymmetric/1`. There, `(a, b)` is how
+strongly a pulls b.
 
 ## Several component processes
 
