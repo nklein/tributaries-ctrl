@@ -2,7 +2,9 @@
 
 These use the components from
 [tributaries-base-components](https://github.com/nklein/tributaries-base-components):
-a random-walk source, a few adapters, a Kuramoto model, and a logging sink. See
+a random-walk source, a few adapters, a Kuramoto model, and a logging sink. The
+metronome, a sink you can see and hear, is in
+[tributaries-metronome-av](https://github.com/nklein/tributaries-metronome-av). See
 [CLASSES.md](CLASSES.md) for everything used here.
 
 ## Setup
@@ -240,6 +242,67 @@ Some things to try:
 For `asymmetric/1` weights, use `kuramoto/asymmetric/1`. There, `(a, b)` is how
 strongly a pulls b.
 
+## Seeing and hearing it: the metronome
+
+`metronome` draws an arm for each walker, at an angle that follows its θ, and
+clicks each time the arm passes upright. Walkers in step click together. It
+runs in a third terminal, and needs macOS:
+
+```sh
+cd tributaries-metronome-av
+swift run metronome-av --registry localhost:5700
+```
+
+The first build takes a few minutes. Then connect it to the Kuramoto model from
+above:
+
+```ts
+const metro = await registry.createInstance("metronome", 30)
+await metro.connect(kura)
+await metro.start()
+```
+
+A window opens, titled with the instance's ID, with an arm for each walker.
+Arms fade in as walkers appear and out as they go. (If you rewired the distances
+to the clip earlier, `await dist.connect(walk)` brings everyone back.)
+
+Eight walkers, now and then replaced by new ones, make a good crowd:
+
+```ts
+await walk.configure({ count: 8, churn: 0.001 })
+```
+
+The coupling decides what you hear. At 1, they lock almost at once into one beat.
+At 0.5 or 0.7, the walkers near each other fall into step and those far apart
+don't, so you can hear which ones are close together:
+
+```ts
+await kura.configure({ coupling: 0.5 })
+await kura.configure({ coupling: 0.7 })
+await kura.configure({ coupling: 1 })
+```
+
+Pausing the metronome holds the arms still and silences them. Pausing the
+Kuramoto model stops new phases arriving, and after half a second the arms stop
+too:
+
+```ts
+await metro.pause()
+await metro.start()
+```
+
+To change how it sounds:
+
+```ts
+await metro.configure({ volume: 0.3, ticks_per_cycle: 1 })   // one click per cycle, quieter
+await metro.configure({ pitch_hz: 330, click_ms: 80 })        // lower and longer
+await metro.configuration()
+// { amplitude_deg: 30, click_ms: 80, pitch_hz: 330, ticks_per_cycle: 2, volume: 0.5 }
+```
+
+Each walker always gets the same note, so a walker that comes back sounds the
+same. `metro.exit()` closes the window, and so does `registry.exit()`.
+
 ## Several component processes
 
 Start a second copy of the components in another terminal. It registers the same
@@ -271,7 +334,7 @@ await Promise.all([posLog, clip].map((i) => i.exit()))
 `registry.pause()` stops the registry listening without exiting anything, and
 `registry.start()` resumes it.
 
-Ctrl-C in terminal 2 unregisters its factories and exits its instances.
+Ctrl-C in terminal 2 (or 3) unregisters its factories and exits its instances.
 
 ## Earlier results and forgotten awaits
 
