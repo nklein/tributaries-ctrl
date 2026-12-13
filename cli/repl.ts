@@ -12,6 +12,9 @@
 // - A promise that rejects with nothing waiting for it, such as a call whose
 //   `await` was forgotten, is printed like any other error instead of ending
 //   the session.
+// - Leaving the session (`.exit`, or Ctrl-D, or Ctrl-C twice) exits every
+//   registry made in it that hasn't exited, and with them their instances.
+//   Otherwise a running registry's server would keep the process alive.
 import * as repl from "node:repl";
 import { join } from "node:path";
 import { inspect } from "node:util";
@@ -19,9 +22,22 @@ import * as lib from "../lib/index.ts";
 
 const HISTORY_FILE = join(import.meta.dir, "..", ".repl_history");
 
+/** Every Registry made in the session, so that leaving can exit them. */
+const registries = new Set<lib.Registry>();
+
+/** `Registry`, but remembering each one made. Its instances are ordinary
+ * Registry objects, so they print and `instanceof` as usual. */
+const Registry = new Proxy(lib.Registry, {
+  construct(target, args, newTarget) {
+    const registry = Reflect.construct(target, args, newTarget) as lib.Registry;
+    registries.add(registry);
+    return registry;
+  },
+});
+
 /** Everything available by name in the session. */
 const sessionGlobals = {
-  Registry: lib.Registry,
+  Registry,
   Factory: lib.Factory,
   Instance: lib.Instance,
 };
@@ -81,6 +97,18 @@ const evalTypeScript: repl.REPLEval = function (code, context, file, callback) {
 };
 // node:repl calls server.eval for each input, so replacing it is enough.
 (server as { eval: repl.REPLEval }).eval = evalTypeScript;
+
+server.on("exit", async () => {
+  const running = [...registries].filter((r) => !r.exited);
+  if (running.length > 0) {
+    console.log(`Exiting ${running.length === 1 ? "the registry" : `${running.length} registries`} and their instances...`);
+    const results = await Promise.allSettled(running.map((r) => r.exit()));
+    for (const result of results) {
+      if (result.status === "rejected") console.error(result.reason instanceof Error ? result.reason.message : result.reason);
+    }
+  }
+  process.exit(0);
+});
 
 server.setupHistory(HISTORY_FILE, (err) => {
   if (err) console.error(`History unavailable: ${err.message}`);

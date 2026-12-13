@@ -385,6 +385,9 @@ await Promise.all([posLog, clip].map((i) => i.exit()))
 `registry.pause()` stops the registry listening without exiting anything, and
 `registry.start()` resumes it.
 
+Leaving the session, with `.exit`, Ctrl-D, or Ctrl-C twice, exits every registry
+you made in it, and their instances with them.
+
 Ctrl-C in any component's terminal unregisters its factories and exits its
 instances, closing their windows.
 The registry then counts those instances as exited too, so `registry.exit()`

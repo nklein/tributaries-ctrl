@@ -8,7 +8,8 @@
     "test:unit": "bun test ./test/unit",
     "test:e2e": "bun test ./test/e2e",
     "typecheck": "tsc -p .",
-    "repl": "bun cli/repl.ts"
+    "repl": "bun cli/repl.ts",
+    "demo": "process-compose --use-uds run repl"
   },
   "dependencies": {
     "@buf/nklein_tributaries-proto.bufbuild_es": "^2.17.0-20261211223134-5cd4ed1fd65f.1",
