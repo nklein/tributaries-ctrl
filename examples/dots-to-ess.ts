@@ -22,8 +22,18 @@ await pie.connect(ess)
 
 // The six trait points are hidden: proximity-weights scatters them over the
 // window unless given `points`. Smaller tau lets a dot get closer to one trait.
-await traits.configure({tau: 0.02})
-await ess.configure({time_scale: 2})
+await traits.configure({
+  tau: 0.02,
+  points: [
+    [ 0.0, 0.0 ],
+    [ 0.5, 0.0 ],
+    [ 0.0, 0.5 ],
+    [ 0.5, 1.0 ],
+    [ 1.0, 0.5 ],
+    [ 0.0, 1.0 ]
+  ]
+})
+await ess.configure({time_scale: 0.5, founders: 50})
 await graph.configure({window_s: 120, y_min: 0})
 
 await Promise.all(everyone.map(x => x.configuration()))
