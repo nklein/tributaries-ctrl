@@ -16,3 +16,22 @@ flowchart LR
   kuramoto --> |"(θ, dθ/dt)"| metronome
   dots --> |"(x, y)"| plot
 ```
+
+## dots-to-ess.ts
+
+Evolutionarily stable strategies. Each dot in the **dots** window is a species, and
+where it stands sets the species' six traits, by how near it is to six hidden points.
+The **ess** window shows each species' creatures in the dot's color, and the
+**timeseries** and **pie** windows show their populations. Some places hold steady,
+some only work together with other dots, and some die out. A species that dies out
+stays dead: delete its dot and add a new one to try again.
+
+```mermaid
+flowchart LR
+  dots --> |"(x, y)"| prox["proximity-weights/6"]
+  prox --> |"6 trait weights"| ess
+  ess --> |"population"| ts["timeseries"]
+  ess --> |"population"| pie
+```
+
+`ess` comes from [tributaries-ess](https://github.com/nklein/tributaries-ess).

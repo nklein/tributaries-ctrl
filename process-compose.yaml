@@ -2,12 +2,12 @@
 #
 #   bun run demo      # the REPL in this terminal; the components in the background
 #
-# When the REPL ends, so do the components. The first run builds the metronome,
-# which takes a minute or two.
+# When the REPL ends, so do the components. The first run builds the metronome
+# and ess, which takes a few minutes.
 #
-# The component repos are expected beside this one. Set TRIBUTARIES_BASE_COMPONENTS
-# or TRIBUTARIES_METRONOME_AV, in the environment or a .env file here, if yours
-# are elsewhere. The components' output goes to logs/, not the terminal.
+# The component repos are expected beside this one. Set TRIBUTARIES_BASE_COMPONENTS,
+# TRIBUTARIES_METRONOME_AV, or TRIBUTARIES_ESS, in the environment or a .env file
+# here, if yours are elsewhere. The components' output goes to logs/, not the terminal.
 
 version: "0.5"
 
@@ -40,9 +40,17 @@ processes:
     log_location: logs/metronome.log
     log_configuration: *plain_logs
 
+  ess:
+    # Build first, then run the binary itself, so that SIGTERM reaches it.
+    command: swift build -c release --product ess && exec .build/release/ess
+    working_dir: ${TRIBUTARIES_ESS:-../tributaries-ess}
+    log_location: logs/ess.log
+    log_configuration: *plain_logs
+
   repl:
     command: bun cli/repl.ts
     depends_on:
       base: { condition: process_started }
       gui: { condition: process_started }
       metronome: { condition: process_started }
+      ess: { condition: process_started }
