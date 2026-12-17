@@ -13,7 +13,7 @@
     "demo:nogui": "process-compose -f process-compose.nogui.yaml --use-uds run repl"
   },
   "dependencies": {
-    "@buf/nklein_tributaries-proto.bufbuild_es": "^2.17.0-20261211223134-5cd4ed1fd65f.1",
+    "@buf/nklein_tributaries-proto.bufbuild_es": "2.17.0-00000000000000-90a2b50325b2.1",
     "@bufbuild/protobuf": "^2.17.0",
     "@bufbuild/protovalidate": "^1.3.2",
     "@connectrpc/connect": "^2.4.0",

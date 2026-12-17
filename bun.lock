@@ -4,7 +4,7 @@
   "workspaces": {
     "": {
       "dependencies": {
-        "@buf/nklein_tributaries-proto.bufbuild_es": "^2.17.0-20261211223134-5cd4ed1fd65f.1",
+        "@buf/nklein_tributaries-proto.bufbuild_es": "2.17.0-00000000000000-90a2b50325b2.1",
         "@bufbuild/protobuf": "^2.17.0",
         "@bufbuild/protovalidate": "^1.3.2",
         "@connectrpc/connect": "^2.4.0",
@@ -19,7 +19,7 @@
   "packages": {
     "@buf/bufbuild_protovalidate.bufbuild_es": ["@buf/bufbuild_protovalidate.bufbuild_es@2.17.0-20261204210525-474a40234d2e.1", "https://buf.build/gen/npm/v1/@buf/bufbuild_protovalidate.bufbuild_es/-/bufbuild_protovalidate.bufbuild_es-2.17.0-20261204210525-474a40234d2e.1.tgz", { "peerDependencies": { "@bufbuild/protobuf": "^2.17.0" } }, ""],
 
-    "@buf/nklein_tributaries-proto.bufbuild_es": ["@buf/nklein_tributaries-proto.bufbuild_es@2.17.0-20261211223134-5cd4ed1fd65f.1", "https://buf.build/gen/npm/v1/@buf/nklein_tributaries-proto.bufbuild_es/-/nklein_tributaries-proto.bufbuild_es-2.17.0-20261211223134-5cd4ed1fd65f.1.tgz", { "dependencies": { "@buf/bufbuild_protovalidate.bufbuild_es": "2.17.0-20261204210525-474a40234d2e.1" }, "peerDependencies": { "@bufbuild/protobuf": "^2.17.0" } }, ""],
+    "@buf/nklein_tributaries-proto.bufbuild_es": ["@buf/nklein_tributaries-proto.bufbuild_es@2.17.0-00000000000000-90a2b50325b2.1", "https://buf.build/gen/npm/v1/@buf/nklein_tributaries-proto.bufbuild_es/-/nklein_tributaries-proto.bufbuild_es-2.17.0-00000000000000-90a2b50325b2.1.tgz", { "dependencies": { "@buf/bufbuild_protovalidate.bufbuild_es": "2.17.0-20261204210525-474a40234d2e.1" }, "peerDependencies": { "@bufbuild/protobuf": "^2.17.0" } }, ""],
 
     "@bufbuild/cel": ["@bufbuild/cel@0.6.2", "", { "dependencies": { "@bufbuild/cel-spec": "0.6.2", "@bufbuild/re2": "0.6.2" }, "peerDependencies": { "@bufbuild/protobuf": "^2.6.2" } }, "sha512-AcZd2OnTqtiViJw2U+UQdUxjKQn3MqK1i1QyJtG5+wUKRPS5LzdkXLV3bWbKysuuUlZGJECm6wl3uLp1Cy+eQA=="],
 
