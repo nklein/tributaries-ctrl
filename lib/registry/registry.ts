@@ -3,19 +3,23 @@ import type { Instance } from "../instance/instance.ts";
 import { componentMessage, isResourceExhausted } from "../rpc/errors.ts";
 import { RpcConnectionCache } from "../rpc/connection-cache.ts";
 import { AddressInUseError, GrpcServer } from "../rpc/server.ts";
+import { parseListenAddress } from "../rpc/address.ts";
+import { Advertising, systemAdvertiser, type Advertisement, type Advertiser, type RegistryOptions } from "./advertise.ts";
 import { FactoryRegistrations, registryRoutes } from "./service.ts";
 
 /** @internal What tests may swap out. Not exported from lib/index.ts. */
 export interface RegistryInternals {
   registrations?: FactoryRegistrations;
   rpc?: RpcConnectionCache;
+  /** Publishes the DNS-SD advertisement; a fake, so tests need no multicast. */
+  advertiser?: Advertiser;
 }
 
 /**
  * The control plane's registry. Factories call it over gRPC to announce
  * themselves; callers here look up those factories and use them.
  *
- *     const registry = new Registry("localhost:5700");
+ *     const registry = new Registry(":5700");
  *     await registry.start();
  *     const [a, b] = await registry.createInstances(["factory-a", "factory-b@host:5701"]);
  *     ...
@@ -23,11 +27,17 @@ export interface RegistryInternals {
  *
  * Like an Instance, it can be started and paused any number of times, and
  * exits once, for good.
+ *
+ * While running, it advertises itself on the local network by DNS-SD, as a
+ * `_tributaries._tcp` service, so that apps such as tributaries-app find it
+ * with no address typed in. A registry that listens only on loopback, such as
+ * "localhost:5700", doesn't, since nothing else could reach it.
  */
 export class Registry {
   readonly #registrations: FactoryRegistrations;
   readonly #server: GrpcServer;
   readonly #rpc: RpcConnectionCache;
+  readonly #advertising: Advertising;
   /** One Factory per registration, so instance counts persist across lookups. */
   readonly #factories = new Map<string, Factory>();
   /** Lookups waiting for a factory; told when registrations change or an instance exits. */
@@ -42,12 +52,16 @@ export class Registry {
   /**
    * @param address Where to listen: "host:port", ":port", or a port number.
    *   Port 0 picks a free port; read `address` after `start()` to see it.
-   * @param internals For tests only: a registration store to fill directly
-   *   and a connection cache with in-memory transports.
+   * @param options How it advertises itself on the network: whether to, and
+   *   its name, description, and other TXT entries.
+   * @param internals For tests only: a registration store to fill directly,
+   *   a connection cache with in-memory transports, and a fake advertiser.
    */
-  constructor(address: string | number, internals: RegistryInternals = {}) {
+  constructor(address: string | number, options: RegistryOptions = {}, internals: RegistryInternals = {}) {
     this.#registrations = internals.registrations ?? new FactoryRegistrations();
     this.#rpc = internals.rpc ?? new RpcConnectionCache();
+    const advertiser = internals.advertiser;
+    this.#advertising = new Advertising({ ...options }, () => advertiser ?? systemAdvertiser());
     this.#server = new GrpcServer(address, registryRoutes(this.#registrations));
     this.#registrations.onChange(() => {
       this.#forgetUnregistered();
@@ -71,6 +85,11 @@ export class Registry {
     return this.#server.address;
   }
 
+  /** What it's advertising on the network now, if anything: its name, port, and TXT record. */
+  get advertisement(): Advertisement | undefined {
+    return this.#advertising.current;
+  }
+
   /**
    * Every registered factory, oldest first. Registrations survive `pause()`
    * and `start()`, because the factories behind them keep running. Empty
@@ -81,7 +100,8 @@ export class Registry {
   }
 
   /**
-   * Start serving RegistryService. Does nothing if already running.
+   * Start serving RegistryService, and advertising it on the network. Does
+   * nothing if already running.
    *
    * It listens on the same port every time, including a port picked for it
    * when it was given port 0, because components keep calling the address
@@ -94,6 +114,8 @@ export class Registry {
     this.#checkNotExited();
     try {
       await this.#server.start();
+      const { host, port } = parseListenAddress(this.#server.address);
+      this.#advertising.started(host, port);
     } catch (e) {
       if (!(e instanceof AddressInUseError)) throw e;
       throw new Error(
@@ -108,13 +130,14 @@ export class Registry {
   }
 
   /**
-   * Stop serving, freeing the port, and close connections to factories and
+   * Stop advertising and serving, freeing the port, and close connections to factories and
    * instances. Registrations are kept, and Factory and Instance objects still
    * work; they reconnect when used. `start()` picks up where it left off.
    * Does nothing if not running.
    */
   async pause(): Promise<void> {
     this.#checkNotExited();
+    await this.#advertising.stopped();
     await this.#server.stop();
     this.#rpc.close();
   }
@@ -131,6 +154,7 @@ export class Registry {
   async exit(): Promise<void> {
     if (this.#exited) return;
     this.#exited = true;
+    await this.#advertising.stopped();
     await this.#server.stop();
 
     const instances = [...this.#factories.values()].flatMap((f) => f.instances);
@@ -338,7 +362,7 @@ export class Registry {
     // A throwaway class named Registry, so the output is labeled "Registry".
     const shown = this.#exited
       ? { address: this.address, exited: true }
-      : { address: this.address, isRunning: this.isRunning, factories };
+      : { address: this.address, isRunning: this.isRunning, advertisedAs: this.advertisement?.name, factories };
     return Object.assign(new (class Registry {})(), shown);
   }
 

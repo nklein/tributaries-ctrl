@@ -23,10 +23,32 @@ All methods that talk to a component return promises. Those calls give up after
 The control plane's registry. Component processes call it to register their
 factories; you call it to find them.
 
-### `new Registry(address)`
+### `new Registry(address, options?)`
 
 `address` is where to listen: `"host:port"`, `":port"` (all interfaces),
-`"[::1]:port"`, or a port number. Port 0 picks a free port.
+`"[::1]:port"`, or a port number. Port 0 picks a free port. Use `":5700"` for
+components on other devices, such as tributaries-app on an iPad; components on
+this computer can still reach it as `localhost:5700`.
+
+While running, the registry advertises itself on the local network by DNS-SD, as a
+`_tributaries._tcp` service, so apps find it without an address typed in. `options`
+says how:
+
+| Option | Default | |
+|---|---|---|
+| `advertise` | `true` | `false` turns advertising off. |
+| `name` | this computer's host name | The service name apps list. |
+| `description` | none | Free text in the TXT record, such as `"Joyful Math, Northern Commons"`. |
+| `txt` | none | More TXT key/value pairs. |
+
+The TXT record always has `proto=tributaries.v1`. A registry listening only on
+loopback, such as `"localhost:5700"`, never advertises, since nothing else could
+reach it. On macOS it publishes with `dns-sd`, and on Linux with
+`avahi-publish-service` (from avahi-utils); elsewhere, it warns and doesn't.
+
+```ts
+const registry = new Registry(":5700", { description: "Joyful Math, Northern Commons" })
+```
 
 ### Properties
 
@@ -35,6 +57,7 @@ factories; you call it to find them.
 | `address` | `string` | Where it's listening, with the real port once started. When not running, where `start()` will listen. |
 | `isRunning` | `boolean` | True between `start()` and `pause()` or `exit()`. |
 | `exited` | `boolean` | True once `exit()` has been called. |
+| `advertisement` | `Advertisement \| undefined` | What it's advertising now: `name`, `port`, and `txt`. Undefined while not running or not advertising. |
 | `factories` | `Factory[]` | Every registered factory, oldest first. Empty after `exit()`. |
 
 Registrations survive `pause()` and `start()`, because the component processes
@@ -47,7 +70,8 @@ and exits once, for good. After `exit()`, every other method throws.
 
 ### `await registry.start()`
 
-Start listening for factories. Does nothing if already running.
+Start listening for factories, and advertising on the network. Does nothing if
+already running.
 
 It listens on the same port every time. That includes a port picked for it when
 it was made with port 0: after a `pause()`, `start()` asks for that same port
@@ -60,7 +84,8 @@ paused.
 
 ### `await registry.pause()`
 
-Stop listening, freeing the port, and close the connections to components.
+Stop advertising and listening, freeing the port, and close the connections to
+components.
 Registrations are kept, and `Factory` and `Instance` objects keep working; they
 reconnect when used. `start()` picks up where it left off. Does nothing if not
 running.
@@ -69,7 +94,7 @@ running.
 
 Shut down for good. It:
 
-1. stops listening;
+1. stops advertising and listening;
 2. exits every instance this registry made;
 3. closes connections to components;
 4. forgets every registration.

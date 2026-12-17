@@ -54,7 +54,7 @@ const transpiler = new Bun.Transpiler({
 
 console.log(`Tributaries control plane. Available: ${Object.keys(sessionGlobals).join(", ")}`);
 console.log(`Example:
-  const registry = new Registry("localhost:5700")
+  const registry = new Registry(":5700")
   await registry.start()
   registry.factories
 _1, _2, and _3 are the last three results; \`await _1\` finishes a call you forgot to await.

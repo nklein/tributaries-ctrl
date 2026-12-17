@@ -15,7 +15,8 @@ Use `bun`, not `npm` or `node`: `bun install`, `bun test`, `bun run typecheck`, 
 lib/                  shared code for the CLI and the web server
   index.ts            the public API; cli/ and web/ import from here
   types.ts            plain types (FactoryDescription, PortSpec, ...)
-  registry/           Registry: serves RegistryService, looks up factories
+  registry/           Registry: serves RegistryService, looks up factories,
+                      and advertises itself by DNS-SD (advertise.ts)
   factory/            Factory: makes instances
   instance/           Instance: controls one running component
   rpc/                everything gRPC: server, clients, protobuf <-> plain conversion
@@ -105,6 +106,19 @@ factory's original `output` message (`FactoryRegistration.outputPort`), and
   in a real terminal: with piped input, `await` doesn't hold back the next line.
 - Calls to factories and instances time out (`CALL_TIMEOUT_MS` in `lib/rpc/connection-cache.ts`)
   rather than hanging the session.
+
+### Advertising
+
+While running, a `Registry` publishes a `_tributaries._tcp` DNS-SD service, so that
+tributaries-app finds it with no address typed in. Its TXT record always has
+`proto=tributaries.v1`. It runs the OS's publisher as a child process for as long
+as the advertisement is up: `dns-sd -R` on macOS, `avahi-publish-service` on Linux.
+The pure-JavaScript bonjour-service package doesn't work under Bun 1.4.4: every
+multicast send fails with `EHOSTUNREACH`. A registry listening only on loopback
+doesn't advertise, since nothing else could reach it, and says so once on the
+console (through `Advertiser.skipped`), suggesting `":5700"`. Tests listen on
+127.0.0.1 with `{ advertise: false }`, which skips it silently. Tests that need it pass a `FakeAdvertiser`
+(`test/support/fake-advertiser.ts`) as `internals.advertiser`.
 
 ### Factory lookup
 

@@ -22,7 +22,7 @@ afterEach(async () => {
 });
 
 async function startRegistry(): Promise<Registry> {
-  const registry = new Registry("127.0.0.1:0");
+  const registry = new Registry("127.0.0.1:0", { advertise: false });
   await registry.start();
   registries.push(registry);
   return registry;
@@ -55,7 +55,7 @@ async function codeOf(call: Promise<unknown>): Promise<Code | undefined> {
 
 describe("lifecycle", () => {
   test("starts, reports its address, and pauses", async () => {
-    const registry = new Registry("127.0.0.1:0");
+    const registry = new Registry("127.0.0.1:0", { advertise: false });
     registries.push(registry);
     expect(registry.isRunning).toBe(false);
     await registry.start();
@@ -123,7 +123,7 @@ describe("lifecycle", () => {
   test("a port that's taken from the start is reported plainly", async () => {
     const squatter = await listenOn("127.0.0.1:0");
     const { port } = squatter.address() as AddressInfo;
-    const registry = new Registry(`127.0.0.1:${port}`);
+    const registry = new Registry(`127.0.0.1:${port}`, { advertise: false });
     registries.push(registry);
     try {
       const error = await registry.start().catch((e: Error) => e.message);
