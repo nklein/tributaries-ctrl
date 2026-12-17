@@ -35,3 +35,21 @@ flowchart LR
 ```
 
 `ess` comes from [tributaries-ess](https://github.com/nklein/tributaries-ess).
+
+## dots-to-newton.ts
+
+A live Newton fractal. Each dot in the **dots** window is a root of the polynomial,
+and each root's basin is in its dot's color. Dragging a dot morphs the picture.
+**one-euro** smooths the dots' motion, and **box-remap** maps the dots' unit square
+onto the [−1, 1]² that **newton-fractal** expects. The **plot** window shows the
+smoothed positions.
+
+```mermaid
+flowchart LR
+  dots --> |"(x, y)"| euro["one-euro"]
+  euro --> |"smoothed (x, y)"| remap["box-remap"]
+  remap --> |"(x, y) in [−1, 1]²"| newton["newton-fractal"]
+  euro --> |"smoothed (x, y)"| plot
+```
+
+`newton-fractal` comes from [tributaries-newton](https://github.com/nklein/tributaries-newton).
