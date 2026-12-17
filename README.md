@@ -10,7 +10,7 @@ to its upstreams, and start and stop them. For now you do that from an
 interactive TypeScript session; a web interface will use the same library later.
 
 ```ts
-const registry = new Registry("localhost:5700")
+const registry = new Registry(":5700")
 await registry.start()
 const [walk, log] = await registry.createInstances(["random-walk", "log/single/2"], 30)
 await log.connect(walk)

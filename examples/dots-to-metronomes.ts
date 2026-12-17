@@ -3,7 +3,7 @@
 // the REPL.
 //
 
-const registry = new Registry("localhost:5700")
+const registry = new Registry(":5700")
 await registry.start()
 
 // may prefer "random-walk" to "dots" in the following list

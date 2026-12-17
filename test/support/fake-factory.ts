@@ -179,5 +179,5 @@ export function inMemoryRegistry(hosts: FakeHost[]): { registry: Registry; regis
     if (!host) throw new ConnectError(`nothing at ${endpoint}`, Code.Unavailable);
     return createRouterTransport(host.routes);
   });
-  return { registry: new Registry("127.0.0.1:0", { registrations, rpc }), registrations };
+  return { registry: new Registry("127.0.0.1:0", {}, { registrations, rpc }), registrations };
 }

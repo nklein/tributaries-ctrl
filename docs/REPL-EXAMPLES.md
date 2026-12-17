@@ -20,7 +20,7 @@ bun run repl
 ```
 
 ```ts
-const registry = new Registry("localhost:5700")
+const registry = new Registry(":5700")
 await registry.start()
 ```
 
@@ -35,7 +35,7 @@ Back in the REPL, the factories should have registered:
 
 ```ts
 registry
-// Registry { address: 'localhost:5700', isRunning: true, factories: [ 'random-walk@localhost:…', … ] }
+// Registry { address: '[::]:5700', isRunning: true, advertisedAs: 'your-computer', factories: [ 'random-walk@localhost:…', … ] }
 registry.factories.map(f => f.name)
 ```
 
@@ -415,9 +415,11 @@ happens, and the session carries on. `_error` holds the most recent error.
 
 ## Troubleshooting
 
-- **The factory list stays empty.** Check that both sides use the same address. If
-  `localhost` doesn't work, use `127.0.0.1:5700` on both sides; `localhost` can
-  mean IPv6 on one side and IPv4 on the other.
+- **The factory list stays empty.** Check that the components use the registry's
+  port. If `localhost` doesn't work, try `127.0.0.1:5700`.
+- **tributaries-app doesn't find the registry.** The registry must listen on every
+  interface, as `":5700"` does, not `"localhost:5700"`, and the app's device must be
+  on the same network. `registry.advertisement` shows what it's advertising.
 - **`No factory "x" is registered`.** The error lists the names that are. Factories
   that work on any port type have the type in their name, such as `log/single/2`.
 - **A call hangs, then fails after 10 seconds.** The component process probably
