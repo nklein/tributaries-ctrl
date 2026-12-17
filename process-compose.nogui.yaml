@@ -1,0 +1,30 @@
+# Like process-compose.yaml, but only the REPL and tributaries-base, the Python
+# components without windows: no gui, metronome, or ess.
+#
+#   bun run demo:nogui
+#
+# Set TRIBUTARIES_BASE_COMPONENTS, in the environment or a .env file here, if
+# that repo isn't beside this one. Its output goes to logs/base.log.
+
+version: "0.5"
+
+environment:
+  - TRIBUTARIES_REGISTRY=localhost:5700
+
+log_location: logs/process-compose.log
+
+processes:
+  base:
+    command: exec uv run tributaries-base
+    working_dir: ${TRIBUTARIES_BASE_COMPONENTS:-../tributaries-base-components}
+    log_location: logs/base.log
+    log_configuration:   # just each line, as the component wrote it
+      disable_json: true
+      no_color: true
+      no_metadata: true
+      fields_order: [message]
+
+  repl:
+    command: bun cli/repl.ts
+    depends_on:
+      base: { condition: process_started }
