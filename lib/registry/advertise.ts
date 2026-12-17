@@ -34,6 +34,8 @@ export interface Published {
 /** @internal Publishes advertisements. Tests use a fake, so they need no multicast. */
 export interface Advertiser {
   publish(ad: Advertisement): Published;
+  /** Says why nothing is published, for a registry that could have been. */
+  skipped(reason: string): void;
 }
 
 /** This computer's host name, without ".local". */
@@ -65,6 +67,7 @@ export class Advertising {
   readonly #advertiser: () => Advertiser;
   #published: Published | undefined;
   #current: Advertisement | undefined;
+  #saidWhy = false;
 
   constructor(options: RegistryOptions, advertiser: () => Advertiser) {
     this.#options = options;
@@ -78,7 +81,17 @@ export class Advertising {
 
   /** The registry is listening on `host`, at `port`. */
   started(host: string, port: number): void {
-    if (this.#published || this.#options.advertise === false || isLoopbackOnly(host)) return;
+    if (this.#published || this.#options.advertise === false) return;
+    if (isLoopbackOnly(host)) {
+      // Once per registry: pausing and starting again needn't say it twice.
+      if (!this.#saidWhy)
+        this.#advertiser().skipped(
+          `Not advertising on the network: listening on ${host} only, so other devices can't reach this ` +
+            `registry. Use ":${port}" to listen on every interface and be found by tributaries-app.`,
+        );
+      this.#saidWhy = true;
+      return;
+    }
     const ad = { name: this.#options.name ?? defaultServiceName(), port, txt: txtRecord(this.#options) };
     this.#published = this.#advertiser().publish(ad);
     this.#current = ad;
@@ -102,6 +115,9 @@ export class Advertising {
  */
 export function systemAdvertiser(): Advertiser {
   return {
+    skipped(reason: string): void {
+      console.warn(reason);
+    },
     publish(ad: Advertisement): Published {
       const pairs = Object.entries(ad.txt).map(([k, v]) => `${k}=${v}`);
       const command =

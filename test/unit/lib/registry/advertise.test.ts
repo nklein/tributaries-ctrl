@@ -64,4 +64,16 @@ describe("Advertising", () => {
     new Advertising({}, () => fake).started("127.0.0.1", 5700);
     expect(fake.published).toEqual([]);
   });
+
+  test("says why when only this computer can reach it, once, but not when told not to", () => {
+    const fake = new FakeAdvertiser();
+    new Advertising({ advertise: false }, () => fake).started("localhost", 5700);
+    expect(fake.skips).toEqual([]);
+    const advertising = new Advertising({}, () => fake);
+    advertising.started("localhost", 5700);
+    advertising.started("localhost", 5700); // started again after a pause
+    expect(fake.skips).toHaveLength(1);
+    expect(fake.skips[0]).toContain("localhost only");
+    expect(fake.skips[0]).toContain('":5700"');
+  });
 });

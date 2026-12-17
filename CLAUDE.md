@@ -115,8 +115,9 @@ tributaries-app finds it with no address typed in. Its TXT record always has
 as the advertisement is up: `dns-sd -R` on macOS, `avahi-publish-service` on Linux.
 The pure-JavaScript bonjour-service package doesn't work under Bun 1.4.4: every
 multicast send fails with `EHOSTUNREACH`. A registry listening only on loopback
-doesn't advertise, since nothing else could reach it; so tests, which listen on
-127.0.0.1, never do. Tests that need it pass a `FakeAdvertiser`
+doesn't advertise, since nothing else could reach it, and says so once on the
+console (through `Advertiser.skipped`), suggesting `":5700"`. Tests listen on
+127.0.0.1 with `{ advertise: false }`, which skips it silently. Tests that need it pass a `FakeAdvertiser`
 (`test/support/fake-advertiser.ts`) as `internals.advertiser`.
 
 ### Factory lookup
